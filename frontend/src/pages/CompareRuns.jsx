@@ -116,8 +116,6 @@ function CompareRuns({ runs = mockSimulationRuns, compare = compareFixtureMonthl
 
         <div className="comparison-feedback" aria-live="polite">
           {view.messages.map(message => <p key={message}>{message}</p>)}
-          {requestState.status === 'loading' ? <p role="status">Applying comparison…</p> : null}
-          {requestState.status === 'error' ? <p role="alert">{requestState.error.message}</p> : null}
         </div>
 
         <div className="comparison-actions">
@@ -143,7 +141,7 @@ function CompareRuns({ runs = mockSimulationRuns, compare = compareFixtureMonthl
           dateRange={state.dateRange}
           overlap={view.overlap}
           overlapStatus={view.overlapStatus}
-          result={requestState.status === 'success' ? requestState.result : null}
+          requestState={requestState}
         />
       </div>
     </main>

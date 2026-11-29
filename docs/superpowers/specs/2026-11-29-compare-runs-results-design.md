@@ -1,0 +1,1 @@
+- Preserve `CompareRuns` request lifecycle, invalidation, Apply Comparison, Swap Runs, and the aligned observations table.
