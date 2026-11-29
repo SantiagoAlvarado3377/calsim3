@@ -1,8 +1,8 @@
 # `db/`: saved runs schema (SCRUM-125)
  
 SQLite schema for saving imported runs and their series **catalog** between sessions.
-This folder only **defines** the database. Nothing reads or writes it yet; that comes with the
-local service / desktop shell stories.
+The Python service creates this schema and Variable Search reads the saved, ready-run catalog.
+The separate saved-run import pipeline is responsible for populating it.
  
 | File | What it is |
 |---|---|
@@ -19,7 +19,7 @@ python -m unittest db/test_schema.py -v
 ```
  
 Use `python3` (Mac/Linux) or `py` (Windows) if `python` isn't found.
-You should see `Ran 18 tests ... OK`. Each test builds a fresh in-memory database, so the
+The suite should finish with `OK`. Each test builds a fresh in-memory database, so the
 tests never create or change a database file.
  
 What they cover: valid data and the `run_summary` numbers; rejected data (duplicate name in a
@@ -51,6 +51,7 @@ PRAGMA foreign_keys = ON;
 from the DSS file when a page needs them.
 - `pathname` is the DSS path **without** the D (date) part, e.g. `/CALSIM/S_SHSTA/STORAGE//1MON/DCR2023/`,
   because a series' date blocks are combined into one row.
+- `description` is optional catalog text, default `''`. The Python service adds it to existing catalogs without dropping data.
 - `part_b` = variable/location, `part_c` = category, `part_e` = interval.
 - `UNIQUE(run_id, pathname)`: a series appears once per run, but different runs can share a pathname
   (that's what Compare Runs uses).

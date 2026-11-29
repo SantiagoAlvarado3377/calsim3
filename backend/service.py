@@ -48,6 +48,7 @@ import json
 import logging
 import os
 import sys
+import sqlite3
 from pathlib import Path
 
 # Make "import database" work however the script is started. When run as
@@ -134,6 +135,12 @@ def list_runs(args, ctx):
     return database.list_runs(ctx.connection)
 
 
+@command("list_variables")
+def list_variables(args, ctx):
+    """Catalog metadata for Variable Search (SCRUM-213)."""
+    return database.variable_catalog(ctx.connection)
+
+
 # =============================================================================
 # Request handling (pure functions: no stdin/stdout, easy to test)
 # =============================================================================
@@ -180,6 +187,10 @@ def handle_request(request, ctx):
     except CommandError as error:
         # Expected failure: pass the friendly message straight through.
         return error_reply(request_id, error.code, error.message)
+    except sqlite3.Error:
+        log.exception("Database command %s failed", name)
+        return error_reply(request_id, "database_unavailable",
+                           "Unable to query the database. Please try again.")
     except Exception:
         # Unexpected failure (a bug). The user gets a generic message; the full
         # traceback goes to stderr -> desktop.log, where developers can see it.

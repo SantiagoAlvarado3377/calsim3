@@ -56,6 +56,12 @@ def connect(db_path):
         connection.execute("PRAGMA foreign_keys = ON;")
         # executescript runs the whole file (many statements) in one go.
         connection.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        # CREATE IF NOT EXISTS leaves old catalogs intact. Upgrade them without
+        # dropping runs or requiring a fresh database (SCRUM-212).
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(series)")}
+        if "description" not in columns:
+            connection.execute("ALTER TABLE series ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+        connection.commit()
     except Exception:
         # Don't leak an open file handle if the schema fails (e.g. schema.sql
         # missing or the folder is read-only). The caller gets the error.
@@ -133,3 +139,31 @@ def _run_row_to_dict(row):
         "errorMessage": row["error_message"],
         "dssVersion": row["dss_version"],
     }
+
+
+def variable_catalog(connection):
+    """Saved, ready-run catalog; never reads files or fabricates metadata."""
+    rows = connection.execute(
+        """SELECT s.*, r.name AS run_name FROM series s
+           JOIN runs r ON r.id = s.run_id WHERE r.status = ?
+           ORDER BY s.id""", ("ready",)
+    ).fetchall()
+    categories = {"S": "Storage", "C": "Channel", "D": "Diversion",
+                  "I": "Inflow", "R": "Return", "E": "Evaporation"}
+    variables = []
+    for row in rows:
+        identifier = row["part_b"] or row["pathname"]
+        prefix, separator, location = identifier.partition("_")
+        variables.append({
+            "id": row["id"], "runId": row["run_id"], "runName": row["run_name"],
+            "identifier": identifier, "description": row["description"],
+            "location": location if separator else "",
+            "componentType": row["part_c"] or "",
+            "nodeCategory": categories.get(prefix, "Other"),
+            "units": row["units"] or "", "interval": row["part_e"] or "",
+            "startMonth": (row["start_date"] or "")[:7],
+            "endMonth": (row["end_date"] or "")[:7],
+            "source": "database",
+        })
+    return {"runs": [run for run in list_runs(connection) if run["status"] == "ready"],
+            "variables": variables, "waterYearTypes": {}}

@@ -5,7 +5,7 @@ owns the SQLite database (`calsim.db`, built from `db/schema.sql`). React never 
 directly:
 
 ```
-React page → callBackend() → window.calsim (preload) → Electron main → Python stdin
+React page → callDatabase() → window.calsim (preload) → Electron main → Python stdin
                                                                        ← Python stdout
 ```
 
@@ -15,7 +15,7 @@ two processes talk over the child process's stdin/stdout pipes, one JSON message
 | File | What it is |
 |---|---|
 | `service.py` | Entry point: reads requests from stdin, runs the command, writes the reply to stdout |
-| `database.py` | Opens `calsim.db`, runs `db/schema.sql`, database queries (`list_runs`) |
+| `database.py` | Opens `calsim.db`, runs `db/schema.sql`, database queries (`list_runs`, `list_variables`) |
 | `requirements.txt` | Python packages (`hecdss`, `numpy`) |
 | `tests/` | `unittest` tests (standard library only) |
 
@@ -27,9 +27,7 @@ Needs Python 3.10 or newer. From the **repo root**:
 py -3 -m pip install -r backend/requirements.txt
 ```
 
-Use `python3 -m pip ...` on Linux. **Mac:** `hecdss` has no Mac build, so the backend can't
-run there. That's fine: the app still opens and Import works in session mode, it just
-can't save runs.
+The database service and its commands use only Python's standard library and run on Windows, Mac and Linux without pip packages. The requirements above are for future DSS processing; `hecdss` has no Mac build. Electron starts `py -3` on Windows or `python3` elsewhere; `CALSIM_PYTHON` can override the executable.
 
 ## Running the tests
 
@@ -83,6 +81,8 @@ Error codes every command can return:
 |---|---|
 | `invalid_request` | Not valid JSON, not an object, no `command`, or `args` isn't an object |
 | `unknown_command` | No command with that name |
+| `database_unavailable` | SQLite query failed; retry after checking the local database |
+| `backend_unavailable` | Desktop could not start/reach the service, or a request timed out |
 | `internal_error` | A bug in a command; see `desktop.log` |
 
 **stdout is reserved for replies.** Never `print()` in this folder; use
@@ -94,7 +94,23 @@ but don't rely on it.)
 | Command | Args | Result |
 |---|---|---|
 | `ping` | none | `{ version, dbPath }` |
+| `list_variables` | none | Ready-run catalog snapshot described below |
 | `list_runs` | none | Array of runs, newest first, same camelCase shape as `createRun()` in `frontend/src/data/runModel.js`, plus `errorMessage` and `dssVersion`. `catalogSummary` is `{ seriesCount, variableCount, startDate, endDate }` for `ready` runs, `null` otherwise |
+
+### Variable Search catalog (SCRUM-212)
+
+`list_variables` takes no arguments and returns `{ runs, variables, waterYearTypes: {} }`.
+Only `ready` runs are included. Variables carry the numeric series `id`, string `runId`,
+`runName`, `identifier` (B part), `description`, `units`, `location` (B suffix after `_`),
+`componentType` (C part), `nodeCategory` (B prefix classification), `interval` (E part),
+`startMonth`, `endMonth`, and `source: "database"`. Unknown metadata stays empty; no sample
+records or time-series values are generated. Water-year classifications are unavailable in
+this catalog and the control is disabled. Search, filters, sorting and paging operate on
+this returned snapshot. An existing database is upgraded with an empty `series.description`
+column without replacing its data.
+
+Electron permits only allow-listed commands from its own main frame. Requests have a
+30-second timeout; a stopped/stalled service is restarted on retry. Quitting closes stdin.
 
 ## Adding a command
 

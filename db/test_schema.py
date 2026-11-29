@@ -200,5 +200,14 @@ class TestCascadeAndUniqueness(SchemaTestCase):
         self.assertEqual(self.count("series"), 2)
 
 
+class TestCatalogDescription(SchemaTestCase):
+    def test_series_description_defaults_and_can_be_saved(self):
+        self.insert_run()
+        self.insert_series()
+        self.assertEqual(self.db.execute("SELECT description FROM series").fetchone()[0], '')
+        self.db.execute("UPDATE series SET description = ?", ('Reservoir storage',))
+        self.assertEqual(self.db.execute("SELECT description FROM series").fetchone()[0], 'Reservoir storage')
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS series (
 
     units       TEXT,   -- e.g. 'TAF', 'CFS'
     data_type   TEXT,   -- e.g. 'PER-AVER', 'PER-CUM', 'INST-VAL'
+    description TEXT NOT NULL DEFAULT '', -- optional catalog description (SCRUM-212)
 
     -- First and last dates with data, ISO 8601 text (same reasoning as imported_at).
     start_date  TEXT,
