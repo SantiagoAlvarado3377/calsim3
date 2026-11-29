@@ -86,8 +86,6 @@ function VariableResults({ variables, sort, onSort, waterYearType, yearsById, on
               <td>
                 <button
                   type="button"
-                  disabled={variable.source === 'database'}
-                  title={variable.source === 'database' ? 'Database charts are provided by SCRUM-215.' : undefined}
                   aria-label={`View Chart for ${variable.identifier} in ${variable.runName}`}
                   onClick={event => {
                     event.stopPropagation();

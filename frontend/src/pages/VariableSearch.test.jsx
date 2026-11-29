@@ -128,3 +128,20 @@ describe('database Variable Search (SCRUM-212)', () => {
     expect(screen.queryByRole('table')).toBeNull();
   });
 });
+
+it('opens the selected database chart and restores search controls and keyboard focus on return', async () => {
+  call.mockImplementation(command => Promise.resolve(success(command === 'list_variables' ? data : {
+    variableId: 31, units: 'TAF', points: [{ date: '2001-01-31', value: 123 }],
+  })));
+  await open();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'NODE030' } });
+  fireEvent.submit(screen.getByRole('search'));
+  const button = screen.getByRole('button', { name: 'View Chart for S_NODE030 in Saved baseline' });
+  fireEvent.click(button);
+  expect(call).toHaveBeenCalledWith('read_variable_values', { variableId: 31 });
+  await screen.findByRole('img', { name: 'S_NODE030 in Saved baseline' });
+  fireEvent.click(screen.getByRole('button', { name: 'Return to variable search' }));
+  expect(screen.getByRole('searchbox').value).toBe('NODE030');
+  expect(identifiers()).toEqual(['S_NODE030']);
+  expect(document.activeElement).toBe(button);
+});

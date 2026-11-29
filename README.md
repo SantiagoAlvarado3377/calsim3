@@ -14,9 +14,9 @@ npm run desktop:dev
 `npm run desktop:dev` refreshes the window as you edit and stops its development server when you close it.
 Use `npm run desktop:start` to build and open the production UI locally. If the build fails, the command reports the error and exits.
 Development launches store their local data in `.calsim-data.local/` at the repository root.
-Variable Search reads ready-run catalogs from `calsim.db` through the Python service; it does not
+Variable Search and its charts read ready-run catalogs and saved observations from `calsim.db` through the Python service; they do not
 use the session-only Import Data file or sample variables. An empty database shows an empty state.
-The saved-run import pipeline must populate `runs` and `series`; this query feature does not
+The saved-run import pipeline must populate `runs`, `series`, and `series_values`; this query feature does not
 persist session imports. Browser-only development shows a desktop-access message on this page.
 For isolated desktop QA, set `CALSIM_DATA_DIR` to a separate data folder before launching.
 Set `CALSIM_PYTHON` to an interpreter executable if Python is not on PATH.
