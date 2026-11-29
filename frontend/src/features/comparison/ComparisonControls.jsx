@@ -6,14 +6,30 @@ const Chevron = () => (
   </svg>
 );
 
-export function RunSelect({ id, label, value, runs, excludedRunId, onChange }) {
+export function RunSelect({
+  id,
+  label,
+  value,
+  runs,
+  excludedRunId,
+  disabled = false,
+  onChange,
+}) {
   const availableRuns = runs.filter(run => run.id !== excludedRunId);
 
   return (
     <div className="comparison-field">
       <label htmlFor={id}>{label}</label>
       <div className="comparison-select-wrap">
-        <select id={id} value={value ?? ''} onChange={event => onChange(event.target.value)}>
+        <select
+          id={id}
+          value={value ?? ''}
+          disabled={disabled || availableRuns.length === 0}
+          onChange={event => onChange(event.target.value)}
+        >
+          <option value="">
+            {disabled ? 'Loading DSS catalogs…' : 'Choose a run'}
+          </option>
           {availableRuns.map(run => (
             <option key={run.id} value={run.id}>{run.name}</option>
           ))}
@@ -36,10 +52,12 @@ export function VariableSelect({ value, variables, disabled, onChange }) {
           onChange={event => onChange(event.target.value)}
         >
           {variables.length === 0 ? (
-            <option value="">No shared variables</option>
-          ) : variables.map(variableName => (
-            <option key={variableName} value={variableName}>{variableName}</option>
-          ))}
+            <option value="">No shared monthly series</option>
+          ) : variables.map(variable => {
+            const value = typeof variable === 'string' ? variable : variable.id;
+            const label = typeof variable === 'string' ? variable : variable.label;
+            return <option key={value} value={value}>{label}</option>;
+          })}
         </select>
         <Chevron />
       </div>
@@ -122,6 +140,7 @@ export function ComparisonControls({
   onDateToggle,
   onStartChange,
   onEndChange,
+  loading = false,
 }) {
   return (
     <div className="comparison-controls">
@@ -131,6 +150,7 @@ export function ComparisonControls({
         value={baselineRunId}
         runs={runs}
         excludedRunId={alternativeRunId}
+        disabled={loading}
         onChange={onBaselineChange}
       />
       <RunSelect
@@ -139,19 +159,20 @@ export function ComparisonControls({
         value={alternativeRunId}
         runs={runs}
         excludedRunId={baselineRunId}
+        disabled={loading}
         onChange={onAlternativeChange}
       />
       <VariableSelect
         value={variable}
         variables={variables}
-        disabled={variables.length === 0}
+        disabled={loading || variables.length === 0}
         onChange={onVariableChange}
       />
       <DateRangeField
         range={range}
         overlap={overlap}
         expanded={dateExpanded}
-        disabled={!overlap}
+        disabled={loading || !overlap}
         onToggle={onDateToggle}
         onStartChange={onStartChange}
         onEndChange={onEndChange}

@@ -1,10 +1,33 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { File as NodeFile } from 'node:buffer';
+import { readFileSync } from 'node:fs';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ActiveRunContext } from '../components/ActiveRunContext.js';
+import { mockSimulationRuns } from '../data/mockSimulationRuns.js';
+import { compareFixtureMonthlyRuns } from '../features/comparison/fixtureComparisonProvider.js';
 import CompareRuns from './CompareRuns.jsx';
 
 afterEach(cleanup);
+
+const dssFixtureBytes = readFileSync(
+  `${import.meta.dirname}/../features/variableSearch/dss/fixtures/calsim_sample.dss`,
+);
+const dssReference = JSON.parse(readFileSync(
+  `${import.meta.dirname}/../features/variableSearch/dss/fixtures/calsim_sample.json`,
+  'utf8',
+));
+
+function renderComparison(props = {}) {
+  render(
+    <CompareRuns
+      runs={props.runs ?? mockSimulationRuns}
+      compare={props.compare ?? compareFixtureMonthlyRuns}
+      {...props}
+    />,
+  );
+}
 
 function comparisonResult(overrides = {}) {
   return {
@@ -40,7 +63,7 @@ function deferred() {
 
 describe('applied comparison results', () => {
   it('does not render a chart or metrics before Apply Comparison succeeds', () => {
-    render(<CompareRuns />);
+    renderComparison();
 
     expect(screen.queryByRole('img', { name: /comparison chart/i })).toBeNull();
     expect(screen.queryByText('Average difference')).toBeNull();
@@ -49,7 +72,7 @@ describe('applied comparison results', () => {
 
   it('renders service pairs in the chart and table with calculated metrics and source label', async () => {
     const compare = vi.fn().mockResolvedValue({ ok: true, result: comparisonResult() });
-    render(<CompareRuns compare={compare} />);
+    renderComparison({ compare });
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply Comparison' }));
 
@@ -86,7 +109,7 @@ describe('applied comparison results', () => {
         comparableMonths: 0,
       }),
     });
-    render(<CompareRuns compare={compare} />);
+    renderComparison({ compare });
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply Comparison' }));
 
@@ -112,7 +135,7 @@ describe('applied comparison results', () => {
         comparableMonths: 3,
       }),
     });
-    render(<CompareRuns compare={compare} />);
+    renderComparison({ compare });
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply Comparison' }));
 
@@ -130,7 +153,7 @@ describe('applied comparison results', () => {
 
   it('shows loading without stale results and then renders the successful result', async () => {
     const pending = deferred();
-    render(<CompareRuns compare={() => pending.promise} />);
+    renderComparison({ compare: () => pending.promise });
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply Comparison' }));
 
@@ -150,7 +173,7 @@ describe('applied comparison results', () => {
       ok: false,
       error: { code: 'data-source-error', message: 'Comparison data could not be loaded.' },
     });
-    render(<CompareRuns compare={compare} />);
+    renderComparison({ compare });
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply Comparison' }));
 
@@ -163,7 +186,7 @@ describe('applied comparison results', () => {
 
   it('invalidates applied results when a selection changes', async () => {
     const compare = vi.fn().mockResolvedValue({ ok: true, result: comparisonResult() });
-    render(<CompareRuns compare={compare} />);
+    renderComparison({ compare });
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply Comparison' }));
     expect(await screen.findByRole('img', { name: /comparison chart/i })).toBeTruthy();
@@ -178,7 +201,7 @@ describe('applied comparison results', () => {
 
   it('ignores an in-flight response after a selection invalidates its request', async () => {
     const pending = deferred();
-    render(<CompareRuns compare={() => pending.promise} />);
+    renderComparison({ compare: () => pending.promise });
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply Comparison' }));
     fireEvent.change(screen.getByLabelText('Baseline run'), {
@@ -202,7 +225,7 @@ describe('applied comparison results', () => {
         alternativeRunId: request.alternativeRunId,
       }),
     }));
-    render(<CompareRuns compare={compare} />);
+    renderComparison({ compare });
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply Comparison' }));
     expect(await screen.findByRole('img', { name: /comparison chart/i })).toBeTruthy();
@@ -233,7 +256,7 @@ it('preserves the Variable Search handoff while applying a comparison', async ()
     variable: { identifier: 'S_SHSTA', units: 'TAF', interval: '1MON' },
     run: { name: 'Imported run', file: new File([], 'imported.dss') },
   };
-  render(<CompareRuns compare={compare} analysisSelection={analysisSelection} />);
+  renderComparison({ compare, analysisSelection });
 
   const receipt = within(screen.getByRole('region', { name: 'Selected analysis input' }));
   expect(receipt.getByText('S_SHSTA')).toBeTruthy();
@@ -251,6 +274,142 @@ it('preserves the Variable Search handoff while applying a comparison', async ()
   expect(receipt.getByText('S_SHSTA')).toBeTruthy();
 });
 
+it('compares imported DSS monthly values using the Variable Search pathname', async () => {
+  const baselineRun = {
+    id: 'real-baseline',
+    name: 'Real baseline',
+    source: 'baseline.dss',
+    file: new NodeFile([dssFixtureBytes], 'baseline.dss'),
+  };
+  const alternativeRun = {
+    id: 'real-alternative',
+    name: 'Real alternative',
+    source: 'alternative.dss',
+    file: new NodeFile([dssFixtureBytes], 'alternative.dss'),
+  };
+  const expectedSeries = dssReference.series.find(series => (
+    series.b === 'S_SHSTA' && series.c === 'STORAGE'
+  ));
+  const analysisSelection = {
+    run: baselineRun,
+    variable: {
+      identifier: expectedSeries.b,
+      units: expectedSeries.units,
+      interval: expectedSeries.e,
+      dssPath: expectedSeries,
+    },
+  };
+
+  render(
+    <ActiveRunContext.Provider value={{
+      runs: [baselineRun, alternativeRun],
+      activeRunId: baselineRun.id,
+      onActiveRunChange: vi.fn(),
+    }}>
+      <CompareRuns analysisSelection={analysisSelection} />
+    </ActiveRunContext.Provider>,
+  );
+
+  await screen.findByRole('option', {
+    name: /\/CALSIM\/S_SHSTA\/STORAGE\/\//,
+  });
+  expect(screen.getByLabelText('Baseline run').value).toBe(baselineRun.id);
+  expect(screen.getByLabelText('Alternative run').value).toBe(alternativeRun.id);
+  expect(screen.getByLabelText('Variable').value).toBe(
+    JSON.stringify([
+      expectedSeries.a,
+      expectedSeries.b,
+      expectedSeries.c,
+      expectedSeries.e,
+      expectedSeries.f,
+    ].map(part => part.toUpperCase())),
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: 'Apply Comparison' }));
+
+  expect(await screen.findByRole('img', {
+    name: /Real baseline and Real alternative comparison chart/,
+  })).toBeTruthy();
+  const table = within(screen.getByRole('table', { name: 'Aligned monthly observations' }));
+  const summary = within(screen.getByRole('complementary', {
+    name: 'Applied comparison summary',
+  }));
+  expect(table.getByText('Oct 1921')).toBeTruthy();
+  const firstObservation = within(table.getAllByRole('row')[1]);
+  expect(firstObservation.getAllByText(String(expectedSeries.points[0].value))).toHaveLength(2);
+  expect(table.getAllByRole('row')).toHaveLength(expectedSeries.points.length + 1);
+  expect(summary.getByText('Average difference').nextElementSibling.textContent).toBe('0 TAF');
+  expect(summary.getByText('Maximum difference').nextElementSibling.textContent).toBe('0 TAF');
+  expect(summary.getByText('Comparable months').nextElementSibling.textContent)
+    .toBe(String(expectedSeries.points.length));
+  expect(screen.getByText(
+    'Baseline: baseline.dss; Alternative: alternative.dss',
+  )).toBeTruthy();
+});
+
+it('invalidates applied DSS results when an imported file is replaced', async () => {
+  const baselineRun = {
+    id: 'real-baseline',
+    name: 'Real baseline',
+    source: 'baseline.dss',
+    file: new NodeFile([dssFixtureBytes], 'baseline.dss'),
+  };
+  const alternativeRun = {
+    id: 'real-alternative',
+    name: 'Real alternative',
+    source: 'alternative.dss',
+    file: new NodeFile([dssFixtureBytes], 'alternative.dss'),
+  };
+  const analysisSelection = {
+    run: baselineRun,
+    variable: { dssPath: dssReference.series.find(series => series.b === 'S_SHSTA') },
+  };
+  const renderRuns = (runs, selection) => (
+    <ActiveRunContext.Provider value={{
+      runs,
+      activeRunId: runs[0].id,
+      onActiveRunChange: vi.fn(),
+    }}>
+      <CompareRuns analysisSelection={selection} />
+    </ActiveRunContext.Provider>
+  );
+  const rendered = render(renderRuns([baselineRun, alternativeRun], analysisSelection));
+
+  await screen.findByRole('option', { name: /\/CALSIM\/S_SHSTA\/STORAGE/ });
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply Comparison' }));
+  expect(await screen.findByRole('img', { name: /Real baseline and Real alternative/ }))
+    .toBeTruthy();
+
+  const replacementRun = {
+    ...baselineRun,
+    name: 'Replaced baseline',
+    source: 'baseline-replaced.dss',
+    file: new NodeFile([dssFixtureBytes], 'baseline-replaced.dss'),
+  };
+  rendered.rerender(renderRuns([replacementRun, alternativeRun], {
+    ...analysisSelection,
+    run: replacementRun,
+  }));
+
+  expect(screen.queryByRole('img', { name: /comparison chart/i })).toBeNull();
+  await screen.findByRole('option', { name: /Replaced baseline/ });
+  expect(screen.queryByRole('img', { name: /comparison chart/i })).toBeNull();
+  expect(screen.queryByText(
+    'Baseline: baseline.dss; Alternative: alternative.dss',
+  )).toBeNull();
+  await waitFor(() => {
+    expect(screen.getByLabelText('Baseline run').value).toBe(replacementRun.id);
+  });
+  expect(screen.getByText('Apply a comparison to view aligned monthly results.'))
+    .toBeTruthy();
+  const applyButton = screen.getByRole('button', { name: 'Apply Comparison' });
+  expect(applyButton.disabled).toBe(false);
+  fireEvent.click(applyButton);
+  expect(await screen.findByRole('img', {
+    name: /Replaced baseline and Real alternative/,
+  })).toBeTruthy();
+});
+
 function run(id, startMonth, endMonth) {
   return {
     id,
@@ -262,7 +421,7 @@ function run(id, startMonth, endMonth) {
 }
 
 function renderSummary(runs) {
-  render(<CompareRuns runs={runs} />);
+  renderComparison({ runs });
   return within(screen.getByRole('complementary', {
     name: 'Comparison summary',
   }));
