@@ -21,8 +21,8 @@
 --   - `runs`   = the list of warehouses we've registered.
 --   - `series` = the inventory list for each warehouse: box labels, sizes,
 --                date ranges. NOT the box contents.
--- The actual numbers (series VALUES) stay in the DSS file and are read on
--- demand. Storing them would bloat the database and duplicate the file.
+-- `series_values` stores imported observations for database-backed graphing
+-- (SCRUM-215). Catalog-only imports remain valid and show a no-values message.
 -- =============================================================================
 
 
@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS series (
 
     units       TEXT,   -- e.g. 'TAF', 'CFS'
     data_type   TEXT,   -- e.g. 'PER-AVER', 'PER-CUM', 'INST-VAL'
+    description TEXT NOT NULL DEFAULT '', -- optional catalog description (SCRUM-212)
 
     -- First and last dates with data, ISO 8601 text (same reasoning as imported_at).
     start_date  TEXT,
@@ -143,6 +144,17 @@ CREATE INDEX IF NOT EXISTS idx_series_run_part_b ON series (run_id, part_b);
 CREATE INDEX IF NOT EXISTS idx_series_run_part_c ON series (run_id, part_c);
 -- (No separate index on run_id alone is needed: UNIQUE(run_id, pathname)
 --  already creates one that starts with run_id, which the cascade delete uses.)
+
+-- Saved observations, keyed by series (not variable name: runs may share names).
+-- Importers combine DSS date blocks and normalize missing sentinels to NULL.
+-- Dates are canonical ISO calendar dates; the reader also validates the calendar.
+-- The primary key supports both ordered reads and cascading deletes.
+CREATE TABLE IF NOT EXISTS series_values (
+    series_id INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    date TEXT NOT NULL CHECK (length(date) = 10 AND date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    value REAL CHECK (value IS NULL OR typeof(value) IN ('integer', 'real')),
+    PRIMARY KEY (series_id, date)
+) WITHOUT ROWID;
 
 
 -- -----------------------------------------------------------------------------

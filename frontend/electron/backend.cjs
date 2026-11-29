@@ -1,0 +1,93 @@
+const { spawn } = require('node:child_process');
+const { createInterface } = require('node:readline');
+const path = require('node:path');
+
+const ALLOWED_COMMANDS = new Set(['ping', 'list_runs', 'list_variables', 'read_variable_values']);
+const failure = (code, message) => ({ ok: false, error: { code, message } });
+
+// One private service per desktop process. Requests are correlated by id;
+// failures always settle callers, including startup, timeout and shutdown.
+function createBackend({ resourceRoot, dataDir, log = () => {}, timeout = 30000 }) {
+  let child;
+  let sequence = 0;
+  const pending = new Map();
+  function failAll(message) {
+    for (const { resolve, timer } of pending.values()) {
+      clearTimeout(timer);
+      resolve(failure('backend_unavailable', message));
+    }
+    pending.clear();
+  }
+  function start() {
+    const interpreter = process.env.CALSIM_PYTHON || (process.platform === 'win32' ? 'py' : 'python3');
+    const prefix = !process.env.CALSIM_PYTHON && process.platform === 'win32' ? ['-3'] : [];
+    const processChild = spawn(interpreter, [...prefix, '-u', path.join(resourceRoot, 'backend/service.py'), '--data-dir', dataDir], {
+      windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+    });
+    child = processChild;
+    const lines = createInterface({ input: processChild.stdout });
+    lines.on('line', line => {
+      try {
+        const reply = JSON.parse(line);
+        const request = pending.get(reply.id);
+        if (!request) return;
+        clearTimeout(request.timer);
+        pending.delete(reply.id);
+        request.resolve(reply);
+      } catch { log('[backend] Invalid service reply'); }
+    });
+    processChild.stderr.on('data', data => log(`[backend] ${data.toString().trim()}`));
+    function failed(message) {
+      if (child !== processChild) return;
+      child = undefined;
+      failAll(message);
+      processChild.kill();
+    }
+    processChild.stdin.on('error', () => failed('Unable to reach the database service. Please try again.'));
+    processChild.once('error', error => {
+      log(`[backend] ${error.message}`);
+      failed('Unable to start the database service. Check Python setup and try again.');
+    });
+    processChild.once('exit', () => {
+      failed('The database service stopped. Please try again.');
+      lines.close();
+    });
+  }
+  function call(command, args = {}) {
+    if (!ALLOWED_COMMANDS.has(command)) return Promise.resolve(failure('unknown_command', 'That operation is unavailable.'));
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return Promise.resolve(failure('invalid_request', 'Invalid request.'));
+    if (!child) start();
+    const id = ++sequence;
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        // A blocked service cannot process subsequent retries. Restart it.
+        const closing = child;
+        child = undefined;
+        failAll('The database query timed out. Please try again.');
+        closing?.kill();
+      }, timeout);
+      pending.set(id, { resolve, timer });
+      try {
+        child.stdin.write(`${JSON.stringify({ id, command, args })}\n`);
+      } catch {
+        const closing = child;
+        child = undefined;
+        failAll('Unable to reach the database service. Please try again.');
+        closing?.kill();
+      }
+    });
+  }
+  function stop() {
+    const closing = child;
+    child = undefined;
+    failAll('The database service is closing.');
+    if (!closing) return;
+    closing.stdin.end();
+    const timer = setTimeout(() => closing.kill(), 1000);
+    timer.unref();
+    closing.once('exit', () => clearTimeout(timer));
+  }
+  return { call, stop };
+}
+
+module.exports = { createBackend };

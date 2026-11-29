@@ -1,4 +1,5 @@
-const { app, BrowserWindow, dialog, Menu } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
+const { createBackend } = require('./backend.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -7,7 +8,7 @@ const projectRoot = path.resolve(__dirname, '../..');
 const portableRoot = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(app.getPath('exe'));
 const settingsRoot = app.isPackaged
   ? path.join(portableRoot, 'CalSim3Data')
-  : path.join(projectRoot, '.calsim-data.local');
+  : process.env.CALSIM_DATA_DIR || path.join(projectRoot, '.calsim-data.local');
 const settingsDir = path.join(settingsRoot, 'settings');
 const sessionDir = path.join(settingsRoot, 'session');
 const logsDir = path.join(settingsRoot, 'logs');
@@ -20,6 +21,7 @@ app.setName('CalSim 3 Copilot');
 app.setAppUserModelId('org.calsim3.copilot');
 
 let mainWindow;
+const backend = createBackend({ resourceRoot: app.isPackaged ? process.resourcesPath : projectRoot, dataDir: settingsRoot, log: writeLog });
 
 function writeLog(message) {
   fs.appendFileSync(logFile, `${new Date().toISOString()} ${message}\n`);
@@ -91,6 +93,7 @@ async function start() {
     backgroundColor: '#f5f7fa',
     show: false,
     webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -117,10 +120,19 @@ async function start() {
     mainWindow.show();
   });
   const entry = pathToFileURL(path.join(__dirname, '../dist/index.html')).href;
+  ipcMain.handle('calsim:command', (event, command, args) => {
+    const senderUrl = event.senderFrame?.url;
+    const trusted = senderUrl === entry || (devUrl && senderUrl === devUrl);
+    if (event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame || !trusted) {
+      return { ok: false, error: { code: 'forbidden', message: 'This request is unavailable.' } };
+    }
+    return backend.call(command, args);
+  });
   await mainWindow.loadURL(devUrl || entry);
 }
 
 app.on('window-all-closed', () => app.quit());
+app.on('before-quit', () => backend.stop());
 start().catch(error => {
   console.error(error.message);
   dialog.showErrorBox('CalSim 3 could not start', error.message);
