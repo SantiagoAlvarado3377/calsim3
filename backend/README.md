@@ -15,7 +15,7 @@ two processes talk over the child process's stdin/stdout pipes, one JSON message
 | File | What it is |
 |---|---|
 | `service.py` | Entry point: reads requests from stdin, runs the command, writes the reply to stdout |
-| `database.py` | Opens `calsim.db`, runs `db/schema.sql`, database queries (`list_runs`, `list_variables`) |
+| `database.py` | Opens `calsim.db`, runs `db/schema.sql`, database queries (`list_runs`, `list_variables`, `read_variable_values`) |
 | `requirements.txt` | Python packages (`hecdss`, `numpy`) |
 | `tests/` | `unittest` tests (standard library only) |
 
@@ -95,6 +95,7 @@ but don't rely on it.)
 |---|---|---|
 | `ping` | none | `{ version, dbPath }` |
 | `list_variables` | none | Ready-run catalog snapshot described below |
+| `read_variable_values` | `{ "variableId": 1 }` | `{ variableId, units, points: [{ date, value }] }` for one ready series, oldest first; missing values are `null` |
 | `list_runs` | none | Array of runs, newest first, same camelCase shape as `createRun()` in `frontend/src/data/runModel.js`, plus `errorMessage` and `dssVersion`. `catalogSummary` is `{ seriesCount, variableCount, startDate, endDate }` for `ready` runs, `null` otherwise |
 
 ### Variable Search catalog (SCRUM-212)
@@ -129,3 +130,12 @@ Electron permits only allow-listed commands from its own main frame. Requests ha
 2. Add the command name to the allow-list in `frontend/electron/backend.cjs`, or Electron will
    refuse to forward it.
 3. Add a test in `backend/tests/` and a row to the table above.
+### Variable values (SCRUM-215)
+
+`read_variable_values` accepts a positive SQLite series id (not its name). The query
+is limited to that series in a ready run, keeping identical identifiers in different
+runs separate. Missing/deleted/unready series return `variable_not_found`; invalid
+ids return `invalid_args`. Dates are ISO `YYYY-MM-DD`; invalid calendar dates are
+skipped and missing/non-finite observations become `null` to break chart lines.
+Catalog-only series return an empty points array. No DSS reads or sample values
+are used by this command. See `db/README.md` for the import contract.

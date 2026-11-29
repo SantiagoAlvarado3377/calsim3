@@ -14,6 +14,8 @@ Standard library only (sqlite3), so nothing extra to install for this part.
 """
 
 import sqlite3
+import math
+from datetime import date
 from pathlib import Path
 
 # backend/database.py -> repo root -> db/schema.sql. Resolved from this file's
@@ -167,3 +169,27 @@ def variable_catalog(connection):
         })
     return {"runs": [run for run in list_runs(connection) if run["status"] == "ready"],
             "variables": variables, "waterYearTypes": {}}
+
+
+def variable_values(connection, variable_id):
+    """Ordered saved values for one ready series; None means unavailable series."""
+    series = connection.execute(
+        """SELECT s.id, s.units FROM series s JOIN runs r ON r.id = s.run_id
+           WHERE s.id = ? AND r.status = ?""", (variable_id, "ready")
+    ).fetchone()
+    if series is None:
+        return None
+    points = []
+    for row in connection.execute(
+        "SELECT date, value FROM series_values WHERE series_id = ? ORDER BY date", (variable_id,)
+    ):
+        # Missing and non-finite data must never become NaN/Infinity in JSON.
+        # Preserve missing dates as gaps so the chart does not join across them.
+        try:
+            date.fromisoformat(row["date"])
+        except ValueError:
+            continue
+        value = row["value"]
+        value = value if isinstance(value, (int, float)) and math.isfinite(value) else None
+        points.append({"date": row["date"], "value": value})
+    return {"variableId": series["id"], "units": series["units"] or "", "points": points}

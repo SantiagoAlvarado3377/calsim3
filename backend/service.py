@@ -141,6 +141,18 @@ def list_variables(args, ctx):
     return database.variable_catalog(ctx.connection)
 
 
+@command("read_variable_values")
+def read_variable_values(args, ctx):
+    """Saved time-series values for Variable Search (SCRUM-216)."""
+    variable_id = args.get("variableId")
+    if type(variable_id) is not int or not 0 < variable_id <= 9223372036854775807:
+        raise CommandError("invalid_args", "Select a valid variable to view its values.")
+    result = database.variable_values(ctx.connection, variable_id)
+    if result is None:
+        raise CommandError("variable_not_found", "This variable is no longer available. Return to search and try again.")
+    return result
+
+
 # =============================================================================
 # Request handling (pure functions: no stdin/stdout, easy to test)
 # =============================================================================

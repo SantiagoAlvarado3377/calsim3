@@ -6,7 +6,7 @@ The separate saved-run import pipeline is responsible for populating it.
  
 | File | What it is |
 |---|---|
-| `schema.sql` | Tables `runs` and `series`, view `run_summary`, two indexes (SCRUM-127) |
+| `schema.sql` | Tables `runs`, `series` and `series_values`, view `run_summary`, two indexes (SCRUM-127) |
 | `test_schema.py` | Schema tests, Python standard library only (SCRUM-188) |
 | `.gitignore` | Keeps Python's `__pycache__/` folder and local database files out of git |
  
@@ -47,8 +47,7 @@ PRAGMA foreign_keys = ON;
 - `status` is `processing`, `ready` or `failed` (same strings as `RUN_STATUS`).
 - `error_message` is only allowed when `status = 'failed'`.
 - `dss_version` is `6`, `7` or `NULL` (not detected yet).
-**`series`**: the catalog: one row per time series in a run. **No values.** Values are read
-from the DSS file when a page needs them.
+**`series`**: the catalog: one row per time series in a run. Values are stored separately in `series_values` for database-backed graphing (SCRUM-215).
 - `pathname` is the DSS path **without** the D (date) part, e.g. `/CALSIM/S_SHSTA/STORAGE//1MON/DCR2023/`,
   because a series' date blocks are combined into one row.
 - `description` is optional catalog text, default `''`. The Python service adds it to existing catalogs without dropping data.
@@ -76,3 +75,25 @@ Runs with no series yet show `0` and `NULL` dates.
 | *(none yet)* | `runs.error_message`, `runs.dss_version` | filled in by the future import pipeline |
  
 If you change a field in one place, update `runModel.js`, `schema.sql` and this table together.
+
+## Saved observations (SCRUM-215)
+
+`series_values(series_id, date, value)` stores observations for Variable Search.
+The primary key is `(series_id, date)`; deleting a series or run deletes its values.
+Dates must be canonical `YYYY-MM-DD` calendar dates and values numeric, or `NULL`
+for missing data. The reader skips invalid calendar dates and treats non-finite
+values as missing. It never fabricates values for catalog-only imports.
+
+The separate saved-run import pipeline must insert the catalog row, obtain its
+integer `series.id`, combine all DSS date blocks into one series, normalize DSS
+missing-value sentinels to `NULL`, and save observations before marking the run
+`ready`. Import observations in a transaction using parameterized statements:
+
+```sql
+INSERT INTO series_values (series_id, date, value) VALUES (?, ?, ?);
+```
+
+Existing databases gain the empty table on connection; existing catalog rows are
+preserved. Importing a browser File on the current Import Data page is still
+session-only; that page does not populate SQLite. This feature reads the saved
+database and does not replace the separate persistent-import work.

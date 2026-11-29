@@ -208,6 +208,32 @@ class TestCatalogDescription(SchemaTestCase):
         self.db.execute("UPDATE series SET description = ?", ('Reservoir storage',))
         self.assertEqual(self.db.execute("SELECT description FROM series").fetchone()[0], 'Reservoir storage')
 
+class TestSavedValues(SchemaTestCase):
+    def setUp(self):
+        super().setUp()
+        self.insert_run()
+        self.insert_series()
+
+    def test_duplicate_dates_and_missing_series_are_rejected(self):
+        self.db.execute("INSERT INTO series_values VALUES (1, '2000-01-31', 5)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO series_values VALUES (1, '2000-01-31', 6)")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO series_values VALUES (999, '2000-01-31', 5)")
+
+    def test_dates_must_be_canonical_and_values_numeric_or_missing(self):
+        for date in ('2000-1-1', '2000-01-01T00:00:00', 'garbage', None):
+            with self.subTest(date=date), self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute('INSERT INTO series_values VALUES (1, ?, 5)', (date,))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO series_values VALUES (1, '2000-01-31', 'invalid')")
+        self.db.execute("INSERT INTO series_values VALUES (1, '2000-01-31', NULL)")
+
+    def test_run_deletion_cascades_through_series_to_observations(self):
+        self.db.execute("INSERT INTO series_values VALUES (1, '2000-01-31', -5.5)")
+        self.db.execute("DELETE FROM runs WHERE id = 'run-1'")
+        self.assertEqual(self.count('series_values'), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

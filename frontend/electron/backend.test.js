@@ -23,6 +23,7 @@ it('correlates concurrent requests through a real Python process and restarts af
   const [ping, catalog] = await Promise.all([backend.call('ping'), backend.call('list_variables')]);
   expect(ping.ok).toBe(true);
   expect(catalog).toMatchObject({ ok: true, result: { runs: [], variables: [] } });
+  expect((await backend.call('read_variable_values', { variableId: 1 })).error.code).toBe('variable_not_found');
   backend.stop();
   expect((await backend.call('ping')).ok).toBe(true);
 });

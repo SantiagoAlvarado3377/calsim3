@@ -2,7 +2,7 @@ const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const path = require('node:path');
 
-const ALLOWED_COMMANDS = new Set(['ping', 'list_runs', 'list_variables']);
+const ALLOWED_COMMANDS = new Set(['ping', 'list_runs', 'list_variables', 'read_variable_values']);
 const failure = (code, message) => ({ ok: false, error: { code, message } });
 
 // One private service per desktop process. Requests are correlated by id;
