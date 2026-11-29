@@ -1,0 +1,49 @@
+// @vitest-environment node
+import { afterEach, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+const { createBackend } = createRequire(import.meta.url)('./backend.cjs');
+const directories = [];
+const services = [];
+function setup(resourceRoot = path.resolve(import.meta.dirname, '../..'), timeout) {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'calsim-bridge-'));
+  directories.push(dataDir);
+  const backend = createBackend({ resourceRoot, dataDir, timeout });
+  services.push(backend);
+  return backend;
+}
+afterEach(() => {
+  services.splice(0).forEach(service => service.stop());
+  directories.splice(0).forEach(dir => rmSync(dir, { recursive: true, force: true }));
+});
+it('correlates concurrent requests through a real Python process and restarts after stop', async () => {
+  const backend = setup();
+  const [ping, catalog] = await Promise.all([backend.call('ping'), backend.call('list_variables')]);
+  expect(ping.ok).toBe(true);
+  expect(catalog).toMatchObject({ ok: true, result: { runs: [], variables: [] } });
+  backend.stop();
+  expect((await backend.call('ping')).ok).toBe(true);
+});
+it('rejects commands and malformed arguments at the desktop boundary', async () => {
+  const backend = setup();
+  expect((await backend.call('arbitrary_shell')).error.code).toBe('unknown_command');
+  expect((await backend.call('ping', [])).error.code).toBe('invalid_request');
+});
+it('settles startup failures and permits a later retry', async () => {
+  const backend = setup('/missing-calsim-resource-root');
+  expect((await backend.call('ping')).error.code).toBe('backend_unavailable');
+  expect((await backend.call('ping')).error.code).toBe('backend_unavailable');
+});
+it('terminates a stalled service without letting its exit cancel a restarted request', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'calsim-stalled-'));
+  directories.push(root);
+  mkdirSync(path.join(root, 'backend'));
+  const script = path.join(root, 'backend/service.py');
+  writeFileSync(script, 'import time\ntime.sleep(30)\n');
+  const backend = setup(root, 1000);
+  expect((await backend.call('ping')).error.message).toContain('timed out');
+  writeFileSync(script, 'import sys, json\nfor line in sys.stdin:\n r=json.loads(line)\n print(json.dumps({"id":r["id"],"ok":True,"result":"restarted"}), flush=True)\n');
+  expect((await backend.call('ping')).result).toBe('restarted');
+});

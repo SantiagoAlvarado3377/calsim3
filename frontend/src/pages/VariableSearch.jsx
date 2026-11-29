@@ -1,20 +1,19 @@
-import { useContext, useEffect, useRef, useState } from 'react';
-import { ActiveRunContext } from '../components/ActiveRunContext.js';
+import { useEffect, useRef, useState } from 'react';
 import PageHeader from '../components/PageHeader.jsx';
 import { logSearchError, VariableSearchError } from '../features/variableSearch/loadDssVariables.js';
 import {
   matchingWaterYears, PAGE_SIZES, paginate, searchVariables, WATER_YEAR_TYPES,
 } from '../features/variableSearch/searchVariables.js';
-import { useVariableCatalog } from '../features/variableSearch/useVariableCatalog.js';
+import { useDatabaseCatalog } from '../features/variableSearch/useDatabaseCatalog.js';
 import { sortVariables } from '../features/variableSearch/sortVariables.js';
-import { EmptyState, ErrorState, LoadingState, NoImportState } from '../features/variableSearch/SearchStates.jsx';
+import { EmptyState, ErrorState } from '../features/variableSearch/SearchStates.jsx';
 import VariableResults, { ResultsPager } from '../features/variableSearch/VariableResults.jsx';
 import VariableDetails from '../features/variableSearch/VariableDetails.jsx';
 import './VariableSearch.css';
 
 const defaultFilters = { runId: '', componentType: '', nodeCategory: '', units: '', interval: '' };
 
-// SCRUM-160: dropdowns whose options come from the loaded variables, so they always match the file.
+// SCRUM-160: dropdowns whose options come from the loaded variables, so they match the saved catalog.
 const fieldFilters = [
   { field: 'componentType', label: 'Component Type', all: 'All component types' },
   { field: 'nodeCategory', label: 'Node Category', all: 'All node categories' },
@@ -42,11 +41,7 @@ function waterYearsById(variables, waterYearTypes, type) {
 }
 
 function VariableSearch({ onNavigate }) {
-  const { runs, activeRunId, onRunFileChange } = useContext(ActiveRunContext);
-  const activeRun = runs.find(run => run.id === activeRunId);
-  const [showSample, setShowSample] = useState(false);
-  // SCRUM-146 / SCRUM-163: the active run's imported DSS file, or the samples on request.
-  const catalog = useVariableCatalog(activeRun, showSample);
+  const catalog = useDatabaseCatalog();
   const [keyword, setKeyword] = useState('');
   // Typing does not change the results until the form is submitted.
   const [submittedKeyword, setSubmittedKeyword] = useState('');
@@ -67,21 +62,16 @@ function VariableSearch({ onNavigate }) {
 
   // SCRUM-147 / SCRUM-158 / SCRUM-163: nothing to search until the data is ready.
   if (catalog.status !== 'ready') {
-    const openImport = () => onNavigate('import-data');
     return (
       <main className="variable-search-page" aria-labelledby="variable-search-title">
         <PageHeader id="variable-search-title" title="Variable and Location Search" />
         <div className="variable-search-content">
-          {catalog.status === 'loading' && <LoadingState fileName={activeRun.file.name} />}
+          {catalog.status === 'loading' && <p className="variable-search-state" role="status"><span className="variable-search-spinner" aria-hidden="true" />Loading variables from the database…</p>}
           {catalog.status === 'error' && (
-            <ErrorState
-              error={catalog.error}
-              onRetry={catalog.retry}
-              onReimport={file => onRunFileChange(activeRun.id, file)}
-            />
-          )}
-          {catalog.status === 'no-import' && (
-            <NoImportState onImport={openImport} onUseSample={() => setShowSample(true)} />
+            <div className="variable-search-state variable-search-state--error" role="alert">
+              <p>{catalog.error.message}</p>
+              <button type="button" onClick={catalog.retry}>Retry Search</button>
+            </div>
           )}
         </div>
       </main>
@@ -89,16 +79,13 @@ function VariableSearch({ onNavigate }) {
   }
 
   const { data } = catalog;
-  // Switching the active run loads new variables; details for the old run's variable close.
+  // Details remain bound to the current database snapshot.
   const shownVariable = selectedVariable && data.variables.includes(selectedVariable) ? selectedVariable : null;
-  // Bind the selection to this catalog, so a run change or re-import cannot
-  // send a stale variable (even if the new file contains the same pathname).
+  // Bind analysis selection to this database snapshot.
   const analysisVariable = analysisSelection?.catalog === data
     ? data.variables.find(variable => variable.id === analysisSelection.variableId)
     : null;
-  const analysisRun = catalog.sample
-    ? data.runs.find(run => run.id === analysisVariable?.runId)
-    : activeRun;
+  const analysisRun = data.runs.find(run => run.id === analysisVariable?.runId);
   const hasWaterYears = Object.keys(data.waterYearTypes).length > 0;
   let results = [];
   let searchError = null;
@@ -173,7 +160,6 @@ function VariableSearch({ onNavigate }) {
       {shownVariable && (
         <VariableDetails
           variable={shownVariable}
-          file={activeRun?.file}
           waterYearType={waterYearType}
           waterYears={yearsById.get(shownVariable.id)}
           onBack={() => setSelectedVariable(null)}
@@ -183,8 +169,7 @@ function VariableSearch({ onNavigate }) {
       {/* Keep the search mounted so returning also preserves the controls and row focus. */}
       <div className="variable-search-content" hidden={Boolean(shownVariable)}>
         <p className="variable-search-subtitle">
-          Find CalSim 3 variables by identifier or mapped location.
-          {catalog.sample && ' Showing sample data; import a DSS file to search a real run.'}
+          Find saved CalSim 3 variables by identifier, description, or mapped location.
         </p>
 
         <section className="variable-search-controls" aria-label="Search and filters">
@@ -195,7 +180,7 @@ function VariableSearch({ onNavigate }) {
                 id="variable-keyword"
                 ref={keywordRef}
                 type="search"
-                placeholder="Search identifier or location, e.g. storage"
+                placeholder="Search identifier, description, or location"
                 value={keyword}
                 onChange={event => setKeyword(event.target.value)}
               />
@@ -225,7 +210,7 @@ function VariableSearch({ onNavigate }) {
                 disabled={!hasWaterYears}
                 onChange={event => updateWaterYearType(event.target.value)}
               >
-                <option value="">{hasWaterYears ? 'All water years' : 'Not in this file'}</option>
+                <option value="">{hasWaterYears ? 'All water years' : 'Not available in the database'}</option>
                 {hasWaterYears && WATER_YEAR_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
               </select>
             </label>
@@ -242,7 +227,8 @@ function VariableSearch({ onNavigate }) {
             </p>
           </div>
           {searchError && <ErrorState error={searchError} onRetry={resetSearch} />}
-          {!searchError && results.length === 0 && <EmptyState onReset={resetSearch} />}
+          {!searchError && data.variables.length === 0 && <p className="variable-search-state">No variables are stored in the database. Saved runs with a ready catalog will appear here.</p>}
+          {!searchError && data.variables.length > 0 && results.length === 0 && <EmptyState onReset={resetSearch} />}
           {results.length > 0 && (
             <VariableResults
               variables={shown.items}

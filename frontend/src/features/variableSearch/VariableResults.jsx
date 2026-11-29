@@ -10,6 +10,7 @@ function dateColumn(variable, waterYearType, years) {
 
 const columns = [
   { field: 'identifier', label: 'Identifier' },
+  { field: 'description', label: 'Description' },
   { field: 'location', label: 'Location' },
   { field: 'componentType', label: 'Component Type' },
   { field: 'units', label: 'Units' },
@@ -63,6 +64,7 @@ function VariableResults({ variables, sort, onSort, waterYearType, yearsById, on
                 <span className="variable-search-identifier">{variable.identifier}</span>
                 <span className="variable-search-run-name">{variable.runName}</span>
               </th>
+              <td>{variable.description || '—'}</td>
               <td>{variable.location || '—'}</td>
               <td id={`${tableId}-${index}-type`}>{variable.componentType}</td>
               <td>{variable.units || '—'}</td>
@@ -84,6 +86,8 @@ function VariableResults({ variables, sort, onSort, waterYearType, yearsById, on
               <td>
                 <button
                   type="button"
+                  disabled={variable.source === 'database'}
+                  title={variable.source === 'database' ? 'Database charts are provided by SCRUM-215.' : undefined}
                   aria-label={`View Chart for ${variable.identifier} in ${variable.runName}`}
                   onClick={event => {
                     event.stopPropagation();

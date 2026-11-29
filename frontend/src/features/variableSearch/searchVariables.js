@@ -6,7 +6,8 @@ export function searchVariables(variables, keyword, filters = {}) {
 
   return variables.filter(variable => {
     const matchesKeyword = variable.identifier.toLowerCase().includes(query) ||
-      variable.location.toLowerCase().includes(query);
+      variable.location.toLowerCase().includes(query) ||
+      (variable.description || '').toLowerCase().includes(query);
 
     return matchesKeyword && activeFilters.every(([key, value]) => variable[key] === value);
   });
