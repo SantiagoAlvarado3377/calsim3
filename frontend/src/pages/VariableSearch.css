@@ -403,6 +403,10 @@
   stroke-width: 1;
 }
 
+.variable-chart-point {
+  fill: #1978d5;
+}
+
 .variable-chart-line {
   fill: none;
   stroke: #1978d5;
