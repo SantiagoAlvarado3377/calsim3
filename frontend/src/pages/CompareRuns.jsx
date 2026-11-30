@@ -22,6 +22,7 @@ import {
 import { useComparisonCatalog } from '../features/comparison/useComparisonCatalog.js';
 import { useDatabaseCatalog } from '../features/variableSearch/useDatabaseCatalog.js';
 import { DssFormatError } from '../features/variableSearch/dss/readDssCatalog.js';
+import { DesktopDssError } from '../features/comparison/sessionDssReader.js';
 import './CompareRuns.css';
 import AnalysisInput from '../components/AnalysisInput.jsx';
 
@@ -207,7 +208,8 @@ function CompareRuns({
     : appliedVariableOption?.label;
   const catalogErrors = sessionCatalog.errors.map(({ run, error }) => ({
     runName: run.name,
-    message: error instanceof DssFormatError
+    // Desktop (pydsstools) messages are already actionable, e.g. DSS 6 off Windows.
+    message: error instanceof DesktopDssError ? error.message : error instanceof DssFormatError
       ? (error.code === 'unsupported-version'
         ? `${error.message} Convert this file to DSS 7 (for example with HEC-DSSVue) and import it again.`
         : error.message)

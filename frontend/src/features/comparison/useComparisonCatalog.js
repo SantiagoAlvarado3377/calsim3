@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { readDssCatalog } from '../variableSearch/dss/readDssCatalog.js';
+import { readSessionDssCatalog } from './sessionDssReader.js';
 import { createDssComparisonRun } from './dssComparisonProvider.js';
 
 const EMPTY_RECORDS = [];
@@ -22,7 +22,8 @@ export function useComparisonCatalog(runs, enabled = true) {
       }
 
       try {
-        return { run, catalog: await readDssCatalog(run.file) };
+        const { catalog, ...reader } = await readSessionDssCatalog(run);
+        return { run, catalog, reader };
       } catch (error) {
         console.error('[comparison]', error);
         return { run, error };
@@ -41,7 +42,7 @@ export function useComparisonCatalog(runs, enabled = true) {
   const comparisonRuns = useMemo(
     () => records
       .filter(record => record.catalog)
-      .map(record => createDssComparisonRun(record.run, record.catalog)),
+      .map(record => createDssComparisonRun(record.run, record.catalog, record.reader)),
     [records],
   );
   const errors = useMemo(() => records.filter(record => record.error), [records]);

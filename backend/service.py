@@ -58,6 +58,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import database  # noqa: E402  (must come after the sys.path line above)
+import dss_reader  # noqa: E402
 
 # Bump when the protocol or commands change in a way Electron should know about.
 VERSION = "0.1.0"
@@ -151,6 +152,38 @@ def read_variable_values(args, ctx):
     if result is None:
         raise CommandError("variable_not_found", "This variable is no longer available. Return to search and try again.")
     return result
+
+
+def _dss_path(args):
+    """The DSS file path Electron resolved from a user-selected file."""
+    path = args.get("path")
+    if not isinstance(path, str) or not path.lower().endswith(".dss") or not os.path.isabs(path):
+        raise CommandError("invalid_args", "Choose a DSS (.dss) file.")
+    return path
+
+
+def _run_dss(reader_call):
+    try:
+        return reader_call()
+    except dss_reader.DssReadError as error:
+        raise CommandError(error.code, error.message)
+
+
+@command("dss_catalog")
+def dss_catalog(args, ctx):
+    """Monthly series of a DSS 6/7 file (Compare Runs, session files)."""
+    path = _dss_path(args)
+    return _run_dss(lambda: dss_reader.read_catalog(path))
+
+
+@command("dss_read_series")
+def dss_read_series(args, ctx):
+    """Observations of one series in a DSS 6/7 file (Compare Runs, session files)."""
+    path = _dss_path(args)
+    parts = [args.get(name) for name in ("a", "b", "c", "e", "f")]
+    if not all(isinstance(part, str) and part for part in parts):
+        raise CommandError("invalid_args", "Select a valid variable to compare.")
+    return _run_dss(lambda: dss_reader.read_series(path, *parts))
 
 
 # =============================================================================

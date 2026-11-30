@@ -2,7 +2,14 @@ const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const path = require('node:path');
 
-const ALLOWED_COMMANDS = new Set(['ping', 'list_runs', 'list_variables', 'read_variable_values']);
+const ALLOWED_COMMANDS = new Set([
+  'ping', 'list_runs', 'list_variables', 'read_variable_values',
+  // Read-only DSS 6/7 reads for Compare Runs session files (backend/dss_reader.py).
+  'dss_catalog', 'dss_read_series',
+]);
+// A DSS catalog walks every series of a file that can be hundreds of MB, so it gets
+// more time than a database query before the service is treated as stalled.
+const COMMAND_TIMEOUTS = { dss_catalog: 180000, dss_read_series: 60000 };
 // Windows: `py -3` (python3 may be the Microsoft Store alias). Elsewhere: python3.
 // CALSIM_PYTHON overrides both and receives no launcher arguments.
 function pythonCommand({ platform = process.platform, env = process.env } = {}) {
@@ -13,7 +20,7 @@ const failure = (code, message) => ({ ok: false, error: { code, message } });
 
 // One private service per desktop process. Requests are correlated by id;
 // failures always settle callers, including startup, timeout and shutdown.
-function createBackend({ resourceRoot, dataDir, log = () => {}, timeout = 30000 }) {
+function createBackend({ resourceRoot, dataDir, log = () => {}, timeout = 30000, commandTimeouts = COMMAND_TIMEOUTS }) {
   let child;
   let sequence = 0;
   const pending = new Map();
@@ -68,9 +75,11 @@ function createBackend({ resourceRoot, dataDir, log = () => {}, timeout = 30000 
         // A blocked service cannot process subsequent retries. Restart it.
         const closing = child;
         child = undefined;
-        failAll('The database query timed out. Please try again.');
+        failAll(command.startsWith('dss_')
+          ? 'Reading the DSS file timed out. Please try again.'
+          : 'The database query timed out. Please try again.');
         closing?.kill();
-      }, timeout);
+      }, commandTimeouts[command] ?? timeout);
       pending.set(id, { resolve, timer });
       try {
         child.stdin.write(`${JSON.stringify({ id, command, args })}\n`);

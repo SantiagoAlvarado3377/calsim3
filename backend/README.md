@@ -16,7 +16,8 @@ two processes talk over the child process's stdin/stdout pipes, one JSON message
 |---|---|
 | `service.py` | Entry point: reads requests from stdin, runs the command, writes the reply to stdout |
 | `database.py` | Opens `calsim.db`, runs `db/schema.sql`, database queries (`list_runs`, `list_variables`, `read_variable_values`) |
-| `requirements.txt` | Python packages (`hecdss`, `numpy`) |
+| `dss_reader.py` | Read-only DSS 6/7 reader on pydsstools for Compare Runs session files (`dss_catalog`, `dss_read_series`) |
+| `requirements.txt` | Python packages (`hecdss`, `numpy`, `pydsstools`) |
 | `tests/` | `unittest` tests (standard library only) |
 
 ## Setup (Windows)
@@ -27,7 +28,7 @@ Needs Python 3.10 or newer. From the **repo root**:
 py -3 -m pip install -r backend/requirements.txt
 ```
 
-The database service and its commands use only Python's standard library and run on Windows, Mac and Linux without pip packages. The requirements above are for future DSS processing; `hecdss` has no Mac build. Electron starts `py -3` on Windows or `python3` elsewhere; `CALSIM_PYTHON` can override the executable.
+The database service and its commands use only Python's standard library and run on Windows, Mac and Linux without pip packages. `pydsstools` is needed only for the `dss_catalog` and `dss_read_series` commands that Compare Runs uses for session DSS files in the desktop app; it reads DSS 7 on Windows x64 and Linux x86_64 and DSS 6 on Windows only, and has no Mac build (neither has `hecdss`). Without it those two commands return a `dss_library_unavailable` error that names the install step. Electron starts `py -3` on Windows or `python3` elsewhere; `CALSIM_PYTHON` can override the executable.
 
 ## Running the tests
 

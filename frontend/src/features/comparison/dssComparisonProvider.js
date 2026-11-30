@@ -1,4 +1,4 @@
-import { readDssSeries } from '../variableSearch/dss/readDssCatalog.js';
+import { readSessionDssSeries } from './sessionDssReader.js';
 
 const MONTHLY_INTERVAL = /^1(?:MON|MONTH)$/i;
 
@@ -18,7 +18,9 @@ function isSupportedMonthlySeries(series) {
   );
 }
 
-export function createDssComparisonRun(run, catalog) {
+// `reader` says which reader produced `catalog` ({ reader: 'python', dssPath } in the
+// desktop app); series are read back through the same one. Omitted: the browser reader.
+export function createDssComparisonRun(run, catalog, reader = { reader: 'browser' }) {
   const comparisonSeriesById = {};
   const ambiguousSeriesIds = new Set();
 
@@ -36,6 +38,8 @@ export function createDssComparisonRun(run, catalog) {
 
   return {
     ...run,
+    dssReader: reader.reader,
+    ...(reader.reader === 'python' ? { dssPath: reader.dssPath } : {}),
     variables: Object.keys(comparisonSeriesById),
     comparisonSeriesById,
   };
@@ -65,9 +69,7 @@ export function createDssComparisonProvider(runs) {
 
       const series = run.comparisonSeriesById?.[variableId];
       if (!series) return { status: 'variable-not-found' };
-      if (!run.file) throw new Error(`The DSS file for ${run.name} is unavailable.`);
-
-      const points = await readDssSeries(run.file, series);
+      const points = await readSessionDssSeries(run, series);
       return {
         status: 'ok',
         series: {
@@ -83,7 +85,7 @@ export function createDssComparisonProvider(runs) {
           })),
           source: {
             kind: 'dss',
-            label: run.file.name,
+            label: run.file?.name ?? run.name,
           },
         },
       };

@@ -57,3 +57,21 @@ it('selects the Python interpreter per platform and honours CALSIM_PYTHON', () =
   expect(pythonCommand({ platform: 'linux', env: { CALSIM_PYTHON: '/opt/py/bin/python' } }))
     .toEqual({ command: '/opt/py/bin/python', args: [] });
 });
+it('passes the read-only DSS commands to the Python service and returns its errors', async () => {
+  const backend = setup();
+  const dataDir = directories.at(-1);
+  const notDss = path.join(dataDir, 'notes.dss');
+  writeFileSync(notDss, 'not a dss file');
+  expect((await backend.call('dss_catalog', { path: notDss })).error.code).toBe('not_dss');
+  expect((await backend.call('dss_catalog', { path: 'relative.dss' })).error.code).toBe('invalid_args');
+  expect((await backend.call('dss_read_series', { path: notDss, a: 'A' })).error.code).toBe('invalid_args');
+});
+it('gives DSS reads their own timeout', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'calsim-dss-stalled-'));
+  directories.push(root);
+  mkdirSync(path.join(root, 'backend'));
+  writeFileSync(path.join(root, 'backend/service.py'), 'import time\ntime.sleep(30)\n');
+  const backend = createBackend({ resourceRoot: root, dataDir: root, timeout: 60000, commandTimeouts: { dss_catalog: 300 } });
+  services.push(backend);
+  expect((await backend.call('dss_catalog', { path: '/x.dss' })).error.message).toBe('Reading the DSS file timed out. Please try again.');
+});
