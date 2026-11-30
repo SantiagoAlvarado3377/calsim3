@@ -12,7 +12,27 @@
   line-height: 1.5;
 }
 
-.simulation-runs-note { color: #567396; font-size: 13px; }
+.simulation-runs-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 20px;
+  color: #45617a;
+}
+
+.simulation-runs-state--error { color: #8a2630; }
+.simulation-runs-state--error p { margin: 0; }
+.simulation-runs-state--error button {
+  padding: 6px 10px;
+  border: 1px solid #c98a90;
+  border-radius: 5px;
+  background: white;
+  color: #70212a;
+  font: inherit;
+  cursor: pointer;
+}
+
+.simulation-runs-details-error { color: #8a2630; line-height: 1.5; }
 
 .simulation-runs-controls {
   display: flex;

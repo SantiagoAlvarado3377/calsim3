@@ -158,6 +158,39 @@ class TestListRuns(ServiceTestCase):
         self.assertIsNone(self.call("list_runs")["result"][0]["catalogSummary"])
 
 
+class TestGetRun(ServiceTestCase):
+    def test_returns_one_run_with_its_database_metadata(self):
+        self.insert_run()
+        self.insert_series("run-1794268800000", "S_SHSTA", "1921-11-01", "1951-10-01")
+
+        reply = self.call("get_run", {"runId": "run-1794268800000"})
+
+        self.assertTrue(reply["ok"])
+        self.assertEqual(reply["result"]["id"], "run-1794268800000")
+        self.assertEqual(reply["result"]["name"], "Baseline 2025")
+        self.assertEqual(reply["result"]["source"], "baseline.dss")
+        self.assertEqual(reply["result"]["importedAt"], "2026-11-10T00:00:00.000Z")
+        self.assertEqual(reply["result"]["catalogSummary"], {
+            "seriesCount": 1,
+            "variableCount": 1,
+            "startDate": "1921-11-01",
+            "endDate": "1951-10-01",
+        })
+        self.assertEqual(reply["result"]["status"], "ready")
+
+    def test_rejects_missing_or_invalid_run_ids(self):
+        for value in (None, True, 1, "", "   ", [], {}):
+            with self.subTest(value=value):
+                reply = self.call("get_run", {"runId": value})
+                self.assertFalse(reply["ok"])
+                self.assertEqual(reply["error"]["code"], "invalid_args")
+
+    def test_reports_a_missing_run(self):
+        reply = self.call("get_run", {"runId": "run-missing"})
+        self.assertFalse(reply["ok"])
+        self.assertEqual(reply["error"]["code"], "run_not_found")
+
+
 class TestBadRequests(ServiceTestCase):
     def test_invalid_json(self):
         with self.assertLogs("calsim.service", level="WARNING"):  # logged, not printed

@@ -3,7 +3,7 @@ const { createInterface } = require('node:readline');
 const path = require('node:path');
 
 const ALLOWED_COMMANDS = new Set([
-  'ping', 'list_runs', 'list_variables', 'read_variable_values',
+  'ping', 'list_runs', 'get_run', 'list_variables', 'read_variable_values',
   // Read-only DSS 6/7 reads for Compare Runs session files (backend/dss_reader.py).
   'read_catalog', 'dss_catalog', 'dss_read_series',
 ]);
