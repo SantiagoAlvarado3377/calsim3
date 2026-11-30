@@ -176,6 +176,13 @@ def dss_catalog(args, ctx):
     return _run_dss(lambda: dss_reader.read_catalog(path))
 
 
+@command("read_catalog")
+def read_catalog(args, ctx):
+    """Read import metadata from a DSS file without saving it."""
+    path = _dss_path(args)
+    return _run_dss(lambda: dss_reader.read_import_catalog(path))
+
+
 @command("dss_read_series")
 def dss_read_series(args, ctx):
     """Observations of one series in a DSS 6/7 file (Compare Runs, session files)."""

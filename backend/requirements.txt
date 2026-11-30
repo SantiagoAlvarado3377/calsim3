@@ -1,18 +1,6 @@
 # CalSim 3 Python service dependencies (SCRUM-218).
 # For Windows desktop DSS reads, use 64-bit Python 3.12. See backend/README.md.
-#
-# hecdss: HEC's official Python package for reading HEC-DSS files (the team's
-# default choice). The DSS fixture generator (make_fixtures.py) uses it; the service's
-# DSS reader uses pydsstools (below).
-# Pinned because we verified its exact behaviour (catalog condensing, record
-# types, debug-level silencing) on this version. Ships Windows + Linux wheels
-# only (no Mac), which is why the app must keep working without the backend.
-hecdss==0.1.33
-
-# hecdss returns values as numpy arrays.
-numpy>=1.24
-
-# pydsstools: read-only DSS 6 and DSS 7 reads for Compare Runs session files
+# pydsstools: read-only DSS 6 and DSS 7 reads for import catalogs and Compare Runs
 # (backend/dss_reader.py). Wheels exist only for Windows x64 and Linux x86_64; it reads
 # DSS 6 on Windows only. The marker skips it elsewhere, and the reader then reports an
 # actionable error instead of the service failing to start.

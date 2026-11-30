@@ -243,6 +243,14 @@ class ServiceCommandTests(ServiceTestCase):
         self.assertEqual(reply["error"]["code"], "dss6_unsupported_platform")
         self.assertIn("Windows", reply["error"]["message"])
 
+    def test_import_catalog_command_uses_the_shared_reader(self):
+        expected = {"dssVersion": 7, "series": [], "skippedBlocks": 0}
+        with mock.patch.object(dss_reader, "read_import_catalog", return_value=expected) as reader:
+            reply = self.call("read_catalog", {"path": self.path})
+        self.assertEqual(reply["result"], expected)
+        reader.assert_called_once_with(str(self.path))
+        self.assertEqual(self.call("read_catalog", {"path": "run.dss"})["error"]["code"], "invalid_args")
+
     def test_rejects_relative_or_non_dss_paths_and_bad_series_parts(self):
         for args in ({}, {"path": "run.dss"}, {"path": str(self.data_dir / "calsim.db")}):
             self.assertEqual(self.call("dss_catalog", args)["error"]["code"], "invalid_args")
@@ -289,6 +297,22 @@ class FixtureTests(unittest.TestCase):
             for got, want in zip(present, ref["points"]):
                 self.assertEqual(got["date"], want["date"])
                 self.assertAlmostEqual(got["value"], want["value"], places=3)
+
+    def test_import_catalog_includes_regular_and_irregular_series(self):
+        catalog = dss_reader.read_import_catalog(self.path)
+        self.assertEqual(catalog["dssVersion"], 7)
+        self.assertEqual(catalog["skippedBlocks"], 0)
+        series = {(item["partB"], item["partC"]): item for item in catalog["series"]}
+        self.assertEqual(set(series), {(item["b"], item["c"]) for item in self.reference})
+        storage = series[("S_SHSTA", "STORAGE")]
+        self.assertEqual(
+            (storage["startDate"], storage["endDate"], storage["valueCount"], storage["units"]),
+            ("1921-10-31", "1951-09-30", 360, "TAF"),
+        )
+        gage = series[("GAGE_KESWICK", "FLOW-GAGE")]
+        self.assertEqual((gage["partE"], gage["valueCount"]), ("IR-Year", 3))
+        for item in series.values():
+            self.assertEqual(item["pathname"].split("/")[4], "")
 
 
 if __name__ == "__main__":

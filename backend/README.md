@@ -16,8 +16,8 @@ two processes talk over the child process's stdin/stdout pipes, one JSON message
 |---|---|
 | `service.py` | Entry point: reads requests from stdin, runs the command, writes the reply to stdout |
 | `database.py` | Opens `calsim.db`, runs `db/schema.sql`, database queries (`list_runs`, `list_variables`, `read_variable_values`) |
-| `dss_reader.py` | Read-only DSS 6/7 reader on pydsstools for Compare Runs session files (`dss_catalog`, `dss_read_series`) |
-| `requirements.txt` | Python packages (`hecdss`, `numpy`, `pydsstools`) |
+| `dss_reader.py` | Read-only DSS 6/7 reader using `pydsstools` for import catalogs and Compare Runs |
+| `requirements.txt` | Runtime DSS reader dependency |
 | `tests/` | `unittest` tests (standard library only) |
 
 ## Setup (Windows)
@@ -113,6 +113,23 @@ but don't rely on it.)
 | `list_variables` | none | Ready-run catalog snapshot described below |
 | `read_variable_values` | `{ "variableId": 1 }` | `{ variableId, units, points: [{ date, value }] }` for one ready series, oldest first; missing values are `null` |
 | `list_runs` | none | Array of runs, newest first, same camelCase shape as `createRun()` in `frontend/src/data/runModel.js`, plus `errorMessage` and `dssVersion`. `catalogSummary` is `{ seriesCount, variableCount, startDate, endDate }` for `ready` runs, `null` otherwise |
+| `read_catalog` | `{ path }` | `{ dssVersion, series, skippedBlocks }` for regular and irregular time series |
+| `dss_catalog` | `{ path }` | `{ version, series, skippedBlocks? }` for monthly comparisons |
+| `dss_read_series` | `{ path, a, b, c, e, f }` | `{ points, skippedBlocks? }` for a comparison series |
+
+### DSS catalog and React client (SCRUM-220, SCRUM-222)
+
+`read_catalog` accepts an absolute path to a selected DSS file. Each series includes its
+canonical pathname with an empty D part, parts A/B/C/E/F, units, data type, ISO start
+and end dates, and a value count. The count includes time steps between the populated
+edges of each readable block. The catalog reports unreadable blocks separately so callers
+can show partial results. Period-end midnight timestamps belong to the preceding day.
+The command only reads metadata. Saving a run is a separate operation.
+
+Use `getFilePath(file)` and `callBackend('read_catalog', { path })` from
+`frontend/src/services/backend.js`. The same preload bridge continues to serve Compare
+Runs. `pydsstools` loads on demand, so SQLite commands still work when the DSS dependency
+is unavailable.
 
 ### Variable Search catalog (SCRUM-212)
 
@@ -128,8 +145,9 @@ this catalog and the control is disabled. Search, filters, sorting and paging op
 this returned snapshot. An existing database is upgraded with an empty `series.description`
 column without replacing its data.
 
-Electron permits only allow-listed commands from its own main frame. Requests have a
-30-second timeout; a stopped/stalled service is restarted on retry. Quitting closes stdin.
+Electron permits only allow-listed commands from its own main frame. The default timeout
+is 30 seconds. Catalog reads have 180 seconds, and DSS series reads have 60 seconds.
+A stopped or stalled service restarts on retry. Quitting closes stdin.
 
 ## Adding a command
 

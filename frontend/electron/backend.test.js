@@ -62,6 +62,7 @@ it('passes the read-only DSS commands to the Python service and returns its erro
   const dataDir = directories.at(-1);
   const notDss = path.join(dataDir, 'notes.dss');
   writeFileSync(notDss, 'not a dss file');
+  expect((await backend.call('read_catalog', { path: notDss })).error.code).toBe('not_dss');
   expect((await backend.call('dss_catalog', { path: notDss })).error.code).toBe('not_dss');
   expect((await backend.call('dss_catalog', { path: 'relative.dss' })).error.code).toBe('invalid_args');
   expect((await backend.call('dss_read_series', { path: notDss, a: 'A' })).error.code).toBe('invalid_args');

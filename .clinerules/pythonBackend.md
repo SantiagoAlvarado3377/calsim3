@@ -21,7 +21,7 @@ Follow these rules when working in `backend/`, `db/`, or the Electron bridge. `b
 - Register commands with the `@command("name")` decorator in `service.py`. Keep handlers short.
 - Put all SQL in `database.py`, never inside a handler.
 - Raise `CommandError("code", "message")` for errors a user should see. The message must be safe to show in the UI.
-- Only the DSS reader module may import `hecdss`. Never import it anywhere else.
+- Use `pydsstools` for runtime DSS file access. Keep its import and native file handling in `backend/dss_reader.py`.
 - Always use parameterized SQL (`?` placeholders). Never build SQL with string formatting.
 - Turn on `PRAGMA foreign_keys = ON` for every connection.
 

@@ -5,11 +5,11 @@ const path = require('node:path');
 const ALLOWED_COMMANDS = new Set([
   'ping', 'list_runs', 'list_variables', 'read_variable_values',
   // Read-only DSS 6/7 reads for Compare Runs session files (backend/dss_reader.py).
-  'dss_catalog', 'dss_read_series',
+  'read_catalog', 'dss_catalog', 'dss_read_series',
 ]);
 // A DSS catalog walks every series of a file that can be hundreds of MB, so it gets
 // more time than a database query before the service is treated as stalled.
-const COMMAND_TIMEOUTS = { dss_catalog: 180000, dss_read_series: 60000 };
+const COMMAND_TIMEOUTS = { read_catalog: 180000, dss_catalog: 180000, dss_read_series: 60000 };
 // Windows: `py -3` (python3 may be the Microsoft Store alias). Elsewhere: python3.
 // CALSIM_PYTHON overrides both and receives no launcher arguments.
 function pythonCommand({ platform = process.platform, env = process.env } = {}) {
@@ -79,7 +79,7 @@ function createBackend({ resourceRoot, dataDir, log = () => {}, timeout = 30000,
         // A blocked service cannot process subsequent retries. Restart it.
         const closing = child;
         child = undefined;
-        failAll(command.startsWith('dss_')
+        failAll(command === 'read_catalog' || command.startsWith('dss_')
           ? 'Reading the DSS file timed out. Please try again.'
           : 'The database query timed out. Please try again.');
         closing?.kill();

@@ -115,10 +115,10 @@ def _block_start(d_part):
     return (int(match.group(3)), _MONTHS[match.group(2).upper()], int(match.group(1)))
 
 
-def _series_blocks(dss, monthly_only):
+def _series_blocks(pathnames, monthly_only):
     """{(A,B,C,E,F): [block pathnames in date order]} for the file's time series."""
     groups = collections.defaultdict(list)
-    for pathname in dss.search_path():
+    for pathname in pathnames:
         parts = split_pathname(pathname)
         if parts is None or not parts[4]:
             continue  # not a regular time series (paired data, text, ...)
@@ -142,11 +142,17 @@ def observation_date(stamp, data_type):
     return moment.date().isoformat()
 
 
-def _read_block(dss, pathname):
+def _read_record(dss, pathname, *, trim_missing=False):
     try:
-        record = dss.read_ts(pathname, value_precision="double")
+        if trim_missing:
+            return dss.read_ts(pathname, value_precision="double", trim_missing=True)
+        return dss.read_ts(pathname, value_precision="double")
     except Exception as error:  # noqa: BLE001
         raise DssReadError("corrupt", f"A time series in this DSS file could not be read ({type(error).__name__}).")
+
+
+def _read_block(dss, pathname):
+    record = _read_record(dss, pathname)
     units = (record.data_units or "").strip()
     data_type = (record.data_type or "").strip()
     rows = []
@@ -175,7 +181,7 @@ def read_catalog(path, monthly_only=True):
         series = []
         skipped_blocks = 0
         first_error = None
-        for (a, b, c, e, f), blocks in _series_blocks(dss, monthly_only).items():
+        for (a, b, c, e, f), blocks in _series_blocks(dss.search_path(), monthly_only).items():
             cache = {}
 
             def populated_blocks(names):
@@ -213,6 +219,55 @@ def read_catalog(path, monthly_only=True):
         dss.close()
 
 
+def read_import_catalog(path):
+    """Catalog regular and irregular series in the shape used by the import workflow."""
+    dss, version = open_dss(path)
+    try:
+        series = []
+        skipped_blocks = 0
+        first_error = None
+        groups = _series_blocks(dss.path_dict().get("ts", []), monthly_only=False)
+        for (a, b, c, e, f), blocks in sorted(groups.items()):
+            dates = []
+            count = 0
+            units = data_type = ""
+            for pathname in blocks:
+                try:
+                    record = _read_record(dss, pathname, trim_missing=True)
+                except DssReadError as error:
+                    skipped_blocks += 1
+                    first_error = first_error or error
+                    continue
+                if not record.count:
+                    continue
+                block_type = (record.data_type or "").strip()
+                if record.interval > 0:
+                    stamps = (record.start_time, record.end_time)
+                else:
+                    stamps = record.times
+                block_dates = [observation_date(stamp, block_type) for stamp in stamps if not stamp.is_undefined()]
+                if not block_dates:
+                    continue
+                dates.extend((min(block_dates), max(block_dates)))
+                units = units or (record.data_units or "").strip()
+                data_type = data_type or block_type
+                count += record.count
+            if dates:
+                series.append({
+                    "pathname": canonical_pathname(a, b, c, e, f),
+                    "partA": a, "partB": b, "partC": c, "partE": e, "partF": f,
+                    "units": units, "dataType": data_type,
+                    "startDate": min(dates), "endDate": max(dates), "valueCount": count,
+                })
+        if not series:
+            if first_error:
+                raise first_error
+            raise DssReadError("no_time_series", "This HEC-DSS file contains no readable time series.")
+        return {"dssVersion": version, "series": series, "skippedBlocks": skipped_blocks}
+    finally:
+        dss.close()
+
+
 def read_series(path, a, b, c, e, f):
     """Every observation of one series in date order: {"points": [{date, value|None}]}.
 
@@ -223,7 +278,7 @@ def read_series(path, a, b, c, e, f):
     dss, _version = open_dss(path)
     try:
         wanted = (a.upper(), b.upper(), c.upper(), e.upper(), f.upper())
-        blocks = next((names for key, names in _series_blocks(dss, False).items()
+        blocks = next((names for key, names in _series_blocks(dss.search_path(), False).items()
                        if tuple(part.upper() for part in key) == wanted), [])
         points = []
         skipped_blocks = 0
