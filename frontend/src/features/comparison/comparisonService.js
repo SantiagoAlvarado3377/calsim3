@@ -244,6 +244,7 @@ export async function compareMonthlyRuns(request, provider) {
       pairs,
       excludedMonths,
       comparableMonths: pairs.length,
+      skippedDssBlocks: (baselineSeries.skippedBlocks ?? 0) + (alternativeSeries.skippedBlocks ?? 0),
       source: combineSources(baselineSeries.source, alternativeSeries.source),
     },
   };

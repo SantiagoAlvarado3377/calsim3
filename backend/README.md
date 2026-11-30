@@ -16,18 +16,31 @@ two processes talk over the child process's stdin/stdout pipes, one JSON message
 |---|---|
 | `service.py` | Entry point: reads requests from stdin, runs the command, writes the reply to stdout |
 | `database.py` | Opens `calsim.db`, runs `db/schema.sql`, database queries (`list_runs`, `list_variables`, `read_variable_values`) |
-| `requirements.txt` | Python packages (`hecdss`, `numpy`) |
+| `dss_reader.py` | Read-only DSS 6/7 reader on pydsstools for Compare Runs session files (`dss_catalog`, `dss_read_series`) |
+| `requirements.txt` | Python packages (`hecdss`, `numpy`, `pydsstools`) |
 | `tests/` | `unittest` tests (standard library only) |
 
 ## Setup (Windows)
 
-Needs Python 3.10 or newer. From the **repo root**:
+Use **64-bit Python 3.12** for desktop DSS reads. The pinned `pydsstools` release
+does not provide a Windows wheel for Python 3.14. From the **repo root** in PowerShell:
 
-```
-py -3 -m pip install -r backend/requirements.txt
+```powershell
+py -3.12 -m venv .test-data.local/dss-venv
+$env:CALSIM_PYTHON = (Resolve-Path '.test-data.local/dss-venv/Scripts/python.exe').Path
+& $env:CALSIM_PYTHON -m pip install -r backend/requirements.txt
+Set-Location frontend
+npm run desktop:start
 ```
 
-The database service and its commands use only Python's standard library and run on Windows, Mac and Linux without pip packages. The requirements above are for future DSS processing; `hecdss` has no Mac build. Electron starts `py -3` on Windows or `python3` elsewhere; `CALSIM_PYTHON` can override the executable.
+Run the desktop launch command in the same PowerShell session, or set `CALSIM_PYTHON`
+again in a new one. Close any running desktop instance before relaunching.
+
+The database commands use Python's standard library. The desktop DSS reader
+uses `pydsstools` for DSS 7 on Windows x64 and Linux x86_64, and for DSS 6 on
+Windows x64. The reader reports skipped unreadable records and keeps readable
+monthly series available. Electron defaults to `py -3` on Windows and
+`python3` elsewhere when `CALSIM_PYTHON` is unset.
 
 ## Running the tests
 
@@ -40,6 +53,9 @@ py -3 -m unittest discover backend/tests -v
 (`python` or `python3` instead of `py -3` on other systems.) The tests create temporary folders
 and delete them afterwards; they never touch your real `.calsim-data.local/`. One test starts
 `service.py` as a real child process, the same way Electron does.
+
+Use `& $env:CALSIM_PYTHON -m unittest discover backend/tests -v` from the repo
+root to exercise the real DSS fixture with the configured reader.
 
 The schema has its own tests: `py -3 -m unittest db/test_schema.py -v`.
 
@@ -102,9 +118,11 @@ but don't rely on it.)
 
 `list_variables` takes no arguments and returns `{ runs, variables, waterYearTypes: {} }`.
 Only `ready` runs are included. Variables carry the numeric series `id`, string `runId`,
-`runName`, `identifier` (B part), `description`, `units`, `location` (B suffix after `_`),
+`runName`, `pathname` (the canonical DSS pathname without the D-part), `identifier` (B part),
+`description`, `units`, `location` (B suffix after `_`),
 `componentType` (C part), `nodeCategory` (B prefix classification), `interval` (E part),
-`startMonth`, `endMonth`, and `source: "database"`. Unknown metadata stays empty; no sample
+`startMonth`, `endMonth`, and `source: "database"`. The pathname retains the A, B, C, E and F
+parts needed to identify the same series across runs. Unknown metadata stays empty; no sample
 records or time-series values are generated. Water-year classifications are unavailable in
 this catalog and the control is disabled. Search, filters, sorting and paging operate on
 this returned snapshot. An existing database is upgraded with an empty `series.description`

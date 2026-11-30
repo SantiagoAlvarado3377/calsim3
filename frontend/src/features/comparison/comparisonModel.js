@@ -44,6 +44,19 @@ function findRun(runs, runId) {
   return runs.find(run => run.id === runId) ?? null;
 }
 
+function seriesFor(run, variableId) {
+  return run?.comparisonSeriesById?.[variableId] ?? null;
+}
+
+function hasValidSeriesCoverage(series) {
+  return Boolean(
+    series &&
+      isValidMonth(series.startMonth) &&
+      isValidMonth(series.endMonth) &&
+      series.startMonth <= series.endMonth,
+  );
+}
+
 export function getSharedVariables(baselineRun, alternativeRun) {
   if (!baselineRun || !alternativeRun) return [];
 
@@ -51,7 +64,29 @@ export function getSharedVariables(baselineRun, alternativeRun) {
   return (baselineRun.variables ?? []).filter(variable => alternativeVariables.has(variable));
 }
 
-export function getOverlap(baselineRun, alternativeRun) {
+export function getOverlap(baselineRun, alternativeRun, variableId) {
+  const usesCatalogCoverage = Boolean(
+    baselineRun?.comparisonSeriesById || alternativeRun?.comparisonSeriesById,
+  );
+  if (usesCatalogCoverage && !variableId) return null;
+
+  const baselineSeries = seriesFor(baselineRun, variableId);
+  const alternativeSeries = seriesFor(alternativeRun, variableId);
+  if (usesCatalogCoverage) {
+    if (!hasValidSeriesCoverage(baselineSeries) || !hasValidSeriesCoverage(alternativeSeries)) {
+      return null;
+    }
+
+    const start = baselineSeries.startMonth > alternativeSeries.startMonth
+      ? baselineSeries.startMonth
+      : alternativeSeries.startMonth;
+    const end = baselineSeries.endMonth < alternativeSeries.endMonth
+      ? baselineSeries.endMonth
+      : alternativeSeries.endMonth;
+
+    return start <= end ? { start, end } : null;
+  }
+
   if (!hasValidCoverage(baselineRun) || !hasValidCoverage(alternativeRun)) return null;
 
   const start = baselineRun.startMonth > alternativeRun.startMonth
@@ -102,13 +137,14 @@ function reconcileSelections(state, runs) {
   const baselineRun = findRun(runs, state.baselineRunId);
   const alternativeRun = findRun(runs, state.alternativeRunId);
   const sharedVariables = getSharedVariables(baselineRun, alternativeRun);
-  const overlap = getOverlap(baselineRun, alternativeRun);
+  const variable = sharedVariables.includes(state.variable)
+    ? state.variable
+    : (sharedVariables[0] ?? null);
+  const overlap = getOverlap(baselineRun, alternativeRun, variable);
 
   return {
     ...state,
-    variable: sharedVariables.includes(state.variable)
-      ? state.variable
-      : (sharedVariables[0] ?? null),
+    variable,
     dateRange: isDateRangeWithinOverlap(state.dateRange, overlap)
       ? state.dateRange
       : (overlap ? { ...overlap } : null),
@@ -116,18 +152,31 @@ function reconcileSelections(state, runs) {
   };
 }
 
-export function createComparisonState(runs) {
-  const baselineRun = findRun(runs, DEFAULT_BASELINE_ID) ?? runs[0] ?? null;
+export function createComparisonState(runs, preferred) {
+  return createComparisonStateForSelection(runs, preferred);
+}
+
+function createComparisonStateForSelection(runs, preferred = {}) {
+  const baselineRun = findRun(runs, preferred.baselineRunId) ??
+    findRun(runs, DEFAULT_BASELINE_ID) ??
+    runs[0] ??
+    null;
   const preferredAlternative = findRun(runs, DEFAULT_ALTERNATIVE_ID);
-  const alternativeRun = preferredAlternative?.id !== baselineRun?.id
-    ? preferredAlternative
-    : (runs.find(run => run.id !== baselineRun?.id) ?? null);
+  const alternativeForVariable = preferred.variableId
+    ? runs.find(run => (
+        run.id !== baselineRun?.id &&
+        run.variables?.includes(preferred.variableId)
+      ))
+    : null;
+  const alternativeRun = alternativeForVariable ??
+    (preferredAlternative?.id !== baselineRun?.id ? preferredAlternative : null) ??
+    (runs.find(run => run.id !== baselineRun?.id) ?? null);
 
   return reconcileSelections(
     {
       baselineRunId: baselineRun?.id ?? null,
       alternativeRunId: alternativeRun?.id ?? null,
-      variable: null,
+      variable: preferred.variableId ?? null,
       dateRange: null,
       message: null,
     },
@@ -136,6 +185,19 @@ export function createComparisonState(runs) {
 }
 
 export function transitionComparison(state, action, runs) {
+  if (action.type === 'sync-runs') {
+    const hasSelectedRuns = (
+      findRun(runs, state.baselineRunId) &&
+      findRun(runs, state.alternativeRunId)
+    );
+    return hasSelectedRuns
+      ? reconcileSelections(state, runs)
+      : createComparisonStateForSelection(runs, {
+          baselineRunId: state.baselineRunId ?? action.preferred?.baselineRunId,
+          variableId: state.variable ?? action.preferred?.variableId,
+        });
+  }
+
   if (action.type === 'swap-runs') {
     const baselineRun = findRun(runs, state.baselineRunId);
     const alternativeRun = findRun(runs, state.alternativeRunId);
@@ -185,7 +247,10 @@ export function transitionComparison(state, action, runs) {
       return { ...state, message: INVALID_VARIABLE_MESSAGE };
     }
 
-    return { ...state, variable: action.variable, message: null };
+    return reconcileSelections(
+      { ...state, variable: action.variable, dateRange: null, message: null },
+      runs,
+    );
   }
 
   if (action.type === 'select-date-range') {
@@ -204,12 +269,26 @@ export function deriveComparisonView(state, runs) {
   const baselineRun = findRun(runs, state.baselineRunId);
   const alternativeRun = findRun(runs, state.alternativeRunId);
   const sharedVariables = getSharedVariables(baselineRun, alternativeRun);
-  const overlap = getOverlap(baselineRun, alternativeRun);
+  const overlap = getOverlap(baselineRun, alternativeRun, state.variable);
+  const baselineSeries = seriesFor(baselineRun, state.variable);
+  const alternativeSeries = seriesFor(alternativeRun, state.variable);
+  const usesCatalogCoverage = Boolean(
+    baselineRun?.comparisonSeriesById || alternativeRun?.comparisonSeriesById,
+  );
+  const hasSeriesCoverage = Boolean(state.variable && baselineSeries && alternativeSeries);
+  const hasInvalidSeriesCoverage = Boolean(
+    state.variable &&
+      (!hasValidSeriesCoverage(baselineSeries) || !hasValidSeriesCoverage(alternativeSeries)),
+  );
   const overlapStatus = !baselineRun || !alternativeRun
     ? 'unavailable'
-    : (!hasValidCoverage(baselineRun) || !hasValidCoverage(alternativeRun)
-        ? 'invalid'
-        : (overlap ? 'overlap' : 'none'));
+    : (usesCatalogCoverage
+        ? (!state.variable || !hasSeriesCoverage
+            ? 'unavailable'
+            : (hasInvalidSeriesCoverage ? 'invalid' : (overlap ? 'overlap' : 'none')))
+        : (!hasValidCoverage(baselineRun) || !hasValidCoverage(alternativeRun)
+            ? 'invalid'
+            : (overlap ? 'overlap' : 'none')));
   const messages = [];
 
   if (!baselineRun) {
@@ -222,10 +301,16 @@ export function deriveComparisonView(state, runs) {
   if (baselineRun && alternativeRun) {
     if (state.message) messages.push(state.message);
     if (sharedVariables.length === 0) {
-      messages.push('The selected runs do not share any variables.');
+      messages.push('The selected runs do not share any monthly series.');
     }
 
-    if (!hasValidCoverage(baselineRun) || !hasValidCoverage(alternativeRun)) {
+    if (usesCatalogCoverage) {
+      if (hasInvalidSeriesCoverage) {
+        messages.push('One or both selected monthly series have invalid date coverage.');
+      } else if (state.variable && hasSeriesCoverage && !overlap) {
+        messages.push('The selected monthly series do not have overlapping dates.');
+      }
+    } else if (!hasValidCoverage(baselineRun) || !hasValidCoverage(alternativeRun)) {
       messages.push('One or both selected runs have invalid date coverage.');
     } else if (!overlap) {
       messages.push('The selected runs do not have overlapping dates.');

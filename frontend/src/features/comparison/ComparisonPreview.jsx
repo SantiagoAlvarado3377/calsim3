@@ -1,7 +1,9 @@
 import { formatMonth, formatMonthRange } from './comparisonModel.js';
-
-const baselinePoints = '52,310 128,254 205,272 282,204 359,180 436,218 513,163 590,198 667,148 744,170 821,126 898,154';
-const alternativePoints = '52,300 128,236 205,260 282,182 359,164 436,205 513,108 590,180 667,133 744,163 821,116 898,151';
+import {
+  calculateDifferenceMetrics,
+  createMonthlyChartModel,
+  formatDifferenceMetric,
+} from './comparisonPresentation.js';
 
 function PrototypeAction({
   children,
@@ -22,173 +24,330 @@ function PrototypeAction({
   );
 }
 
+function overlapContent(overlap, overlapStatus) {
+  if (overlapStatus === 'overlap') {
+    return {
+      message: `Calendar overlap: ${formatMonthRange(overlap)}`,
+      isValid: true,
+    };
+  }
+  if (overlapStatus === 'none') {
+    return { message: 'No calendar date overlap', isValid: false };
+  }
+  if (overlapStatus === 'invalid') {
+    return {
+      message: 'Calendar overlap unavailable: invalid date coverage',
+      isValid: false,
+    };
+  }
+  return { message: 'Calendar overlap unavailable', isValid: false };
+}
+
+function OverlapStatus({ overlap, overlapStatus, applied = false }) {
+  const { message, isValid } = overlapContent(overlap, overlapStatus);
+  return (
+    <>
+      <p className={isValid
+        ? 'comparison-overlap-status'
+        : 'comparison-overlap-status comparison-overlap-status--invalid'}>
+        <span className="comparison-overlap-icon" aria-hidden="true">
+          {isValid ? '✓' : '!'}
+        </span>
+        <span>{message}</span>
+      </p>
+      <p className="comparison-overlap-note">
+        {applied
+          ? 'Comparable months count only usable paired observations in the applied range.'
+          : 'Calendar coverage only; paired time-series data availability is not confirmed.'}
+      </p>
+    </>
+  );
+}
+
+function ComparisonSetupSummary({ dateRange, overlap, overlapStatus }) {
+  return (
+    <aside className="comparison-summary-card" aria-label="Comparison summary">
+      <p className="comparison-applied-label">Comparison setup</p>
+      <dl>
+        <div>
+          <dt>Results</dt>
+          <dd className="comparison-summary-text">
+            {dateRange ? 'Not applied' : 'Unavailable'}
+          </dd>
+        </div>
+      </dl>
+      <OverlapStatus overlap={overlap} overlapStatus={overlapStatus} />
+    </aside>
+  );
+}
+
+function ComparisonState({ status, error }) {
+  if (status === 'loading') {
+    return (
+      <div className="comparison-state-message" role="status">
+        <h2>Applying comparison…</h2>
+        <p>Aligning valid monthly observations for the selected runs.</p>
+      </div>
+    );
+  }
+
+  if (status === 'error') {
+    return (
+      <div className="comparison-state-message comparison-state-message--error">
+        <h2>Comparison unavailable</h2>
+        <p role="alert">
+          {error?.message ?? 'Comparison data could not be loaded. Please try again.'}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="comparison-state-message">
+      <h2>Comparison results</h2>
+      <p>Apply a comparison to view aligned monthly results.</p>
+    </div>
+  );
+}
+
+function ResultChart({ result, baselineName, alternativeName, chart }) {
+  if (chart.points.length === 0) {
+    return (
+      <p className="comparison-empty-message">
+        No valid paired observations are available to chart.
+      </p>
+    );
+  }
+
+  const baselineLabel = baselineName ?? 'Baseline';
+  const alternativeLabel = alternativeName ?? 'Alternative';
+  const chartName = `${baselineLabel} and ${alternativeLabel} comparison chart`;
+
+  return (
+    <>
+      <div className="comparison-legend" aria-label="Chart legend">
+        <span>
+          <i className="comparison-legend-line comparison-legend-line--baseline" />
+          {baselineLabel}
+        </span>
+        <span>
+          <i className="comparison-legend-line comparison-legend-line--alternative" />
+          {alternativeLabel}
+        </span>
+      </div>
+      <div className="comparison-chart">
+        <span className="comparison-chart-unit">{result.units}</span>
+        <svg viewBox="0 0 950 390" role="img" aria-label={chartName}>
+          <title>{chartName}</title>
+          <desc>
+            {`${chart.points.length} valid paired monthly observations. Gaps indicate excluded months.`}
+          </desc>
+          <g className="comparison-chart-grid">
+            {chart.yTicks.map(tick => (
+              <line
+                key={tick.value}
+                x1={chart.plot.left}
+                y1={tick.y}
+                x2={chart.plot.right}
+                y2={tick.y}
+              />
+            ))}
+          </g>
+          <g className="comparison-chart-y-labels">
+            {chart.yTicks.map(tick => (
+              <text key={tick.value} x={chart.plot.left - 12} y={tick.y + 4} textAnchor="end">
+                {tick.label}
+              </text>
+            ))}
+          </g>
+          <line
+            className="comparison-chart-axis"
+            x1={chart.plot.left}
+            y1={chart.plot.top}
+            x2={chart.plot.left}
+            y2={chart.plot.bottom}
+          />
+          <line
+            className="comparison-chart-axis"
+            x1={chart.plot.left}
+            y1={chart.plot.bottom}
+            x2={chart.plot.right}
+            y2={chart.plot.bottom}
+          />
+          {chart.segments.map(segment => segment.length > 1 ? (
+            <g key={segment[0].month}>
+              <polyline
+                className="comparison-chart-series comparison-chart-series--baseline"
+                points={segment.map(point => `${point.x},${point.baselineY}`).join(' ')}
+              />
+              <polyline
+                className="comparison-chart-series comparison-chart-series--alternative"
+                points={segment.map(point => `${point.x},${point.alternativeY}`).join(' ')}
+              />
+            </g>
+          ) : null)}
+          {chart.points.map(point => (
+            <g key={point.month}>
+              <circle
+                className="comparison-chart-point comparison-chart-point--baseline"
+                cx={point.x}
+                cy={point.baselineY}
+                r="4"
+              />
+              <circle
+                className="comparison-chart-point comparison-chart-point--alternative"
+                cx={point.x}
+                cy={point.alternativeY}
+                r="4"
+              />
+            </g>
+          ))}
+          <g className="comparison-chart-x-labels">
+            {chart.xTicks.map(tick => (
+              <text key={tick.month} x={tick.x} y="368" textAnchor="middle">
+                {tick.label}
+              </text>
+            ))}
+          </g>
+        </svg>
+      </div>
+      <p className="comparison-chart-caption">
+        {baselineLabel} vs. {alternativeLabel} · {formatMonthRange(result.appliedRange)}
+      </p>
+    </>
+  );
+}
+
+function ObservationsTable({ pairs, baselineName, alternativeName }) {
+  return (
+    <div className="comparison-table-wrap">
+      <h3>Aligned monthly observations</h3>
+      <table aria-label="Aligned monthly observations">
+        <thead>
+          <tr>
+            <th scope="col">Month</th>
+            <th scope="col">{baselineName ?? 'Baseline'}</th>
+            <th scope="col">{alternativeName ?? 'Alternative'}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {pairs.length > 0 ? pairs.map(pair => (
+            <tr key={pair.month}>
+              <th scope="row">{formatMonth(pair.month)}</th>
+              <td>{pair.baselineValue}</td>
+              <td>{pair.alternativeValue}</td>
+            </tr>
+          )) : (
+            <tr>
+              <td className="comparison-table-empty" colSpan="3">No paired observations</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function AppliedSummary({ result, metrics, overlap, overlapStatus }) {
+  return (
+    <aside className="comparison-summary-card" aria-label="Applied comparison summary">
+      <p className="comparison-applied-label">Applied comparison</p>
+      <dl>
+        <div>
+          <dt>Average difference</dt>
+          <dd>{formatDifferenceMetric(metrics.averageDifference, result.units, true)}</dd>
+        </div>
+        <div>
+          <dt>Maximum difference</dt>
+          <dd>{formatDifferenceMetric(metrics.maximumDifference, result.units)}</dd>
+        </div>
+        <div>
+          <dt>Comparable months</dt>
+          <dd>{metrics.validCount}</dd>
+        </div>
+        <div>
+          <dt>Applied range</dt>
+          <dd className="comparison-summary-text">{formatMonthRange(result.appliedRange)}</dd>
+        </div>
+        <div>
+          <dt>Frequency / units</dt>
+          <dd className="comparison-summary-text">Monthly / {result.units}</dd>
+        </div>
+      </dl>
+      <OverlapStatus overlap={overlap} overlapStatus={overlapStatus} applied />
+    </aside>
+  );
+}
+
 export function ComparisonPreview({
   baselineName,
   alternativeName,
+  variableLabel,
   dateRange,
   overlap,
   overlapStatus,
-  result,
+  requestState,
 }) {
-  const overlapMessage = overlapStatus === 'overlap'
-    ? `Calendar overlap: ${formatMonthRange(overlap)}`
-    : (overlapStatus === 'none'
-        ? 'No calendar date overlap'
-        : (overlapStatus === 'invalid'
-            ? 'Calendar overlap unavailable: invalid date coverage'
-            : 'Calendar overlap unavailable'));
-  const hasOverlap = overlapStatus === 'overlap';
+  const status = requestState?.status ?? 'idle';
+  const result = status === 'success' ? requestState.result : null;
 
   if (result) {
+    const chart = createMonthlyChartModel(result);
+    const normalizedPairs = chart.points.map(point => ({
+      month: point.month,
+      baselineValue: point.baselineValue,
+      alternativeValue: point.alternativeValue,
+    }));
+    const metrics = calculateDifferenceMetrics(normalizedPairs);
     return (
-      <section
-        className="comparison-applied-results"
-        aria-label="Applied comparison results"
-      >
+      <section className="comparison-applied-results" aria-label="Applied comparison results">
         <article className="comparison-applied-card">
-          <div className="comparison-card-heading">
+          <div className="comparison-card-heading comparison-applied-heading">
             <div>
-              <h2>Aligned monthly observations</h2>
-              <p className="comparison-fixture-notice">{result.source.label}</p>
+              <h2>{variableLabel || 'Selected variable'} comparison</h2>
+              <p className="comparison-source-notice">
+                {result.source?.label ?? 'Comparison data source unavailable'}
+              </p>
             </div>
-            <p className="comparison-applied-variable">{result.variableId}</p>
+            <p className="comparison-applied-variable">Monthly comparison</p>
           </div>
-
-          <div className="comparison-table-wrap">
-            <table aria-label="Aligned monthly observations">
-              <thead>
-                <tr>
-                  <th scope="col">Month</th>
-                  <th scope="col">{baselineName ?? 'Baseline'}</th>
-                  <th scope="col">{alternativeName ?? 'Alternative'}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.pairs.map(pair => (
-                  <tr key={pair.month}>
-                    <th scope="row">{formatMonth(pair.month)}</th>
-                    <td>{pair.baselineValue}</td>
-                    <td>{pair.alternativeValue}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {result.skippedDssBlocks > 0 && (
+            <p className="comparison-source-notice">
+              Some DSS records in the selected series could not be read. The chart and metrics use the readable paired months.
+            </p>
+          )}
+          <ResultChart
+            result={result}
+            baselineName={baselineName}
+            alternativeName={alternativeName}
+            chart={chart}
+          />
+          <ObservationsTable
+            pairs={normalizedPairs}
+            baselineName={baselineName}
+            alternativeName={alternativeName}
+          />
         </article>
-
-        <aside className="comparison-summary-card" aria-label="Applied comparison summary">
-          <p className="comparison-applied-label">Applied comparison</p>
-          <dl>
-            <div>
-              <dt>Applied range</dt>
-              <dd className="comparison-summary-text">{formatMonthRange(result.appliedRange)}</dd>
-            </div>
-            <div>
-              <dt>Units</dt>
-              <dd>{result.units}</dd>
-            </div>
-            <div>
-              <dt>Frequency</dt>
-              <dd className="comparison-summary-text">Monthly</dd>
-            </div>
-            <div>
-              <dt>Comparable months</dt>
-              <dd>{result.comparableMonths}</dd>
-            </div>
-          </dl>
-          <p className={hasOverlap ? 'comparison-overlap-status' : 'comparison-overlap-status comparison-overlap-status--invalid'}>
-            <span className="comparison-overlap-icon" aria-hidden="true">
-              {hasOverlap ? '✓' : '!'}
-            </span>
-            <span>{overlapMessage}</span>
-          </p>
-          <p className="comparison-overlap-note">
-            Comparable months count only usable paired observations in the applied range.
-          </p>
-        </aside>
+        <AppliedSummary
+          result={result}
+          metrics={metrics}
+          overlap={overlap}
+          overlapStatus={overlapStatus}
+        />
       </section>
     );
   }
 
   return (
-    <section className="comparison-results" aria-label="Comparison preview">
-      <article className="comparison-chart-card">
-        <div className="comparison-card-heading">
-          <div>
-            <h2>Baseline and Alternative Storage</h2>
-            <p className="prototype-data-label">Prototype chart data</p>
-          </div>
-          <div className="comparison-legend" aria-label="Chart legend">
-            <span><i className="comparison-legend-line comparison-legend-line--baseline" />Baseline</span>
-            <span><i className="comparison-legend-line comparison-legend-line--alternative" />Alternative</span>
-          </div>
-        </div>
-        <div className="comparison-chart" aria-label="Prototype line chart">
-          <span className="comparison-chart-unit">TAF</span>
-          <svg viewBox="0 0 950 390" role="img" aria-labelledby="prototype-chart-title prototype-chart-description">
-            <title id="prototype-chart-title">Baseline and alternative storage prototype</title>
-            <desc id="prototype-chart-description">Static prototype series shown for layout only.</desc>
-            <g className="comparison-chart-grid">
-              <line x1="52" y1="40" x2="920" y2="40" />
-              <line x1="52" y1="126" x2="920" y2="126" />
-              <line x1="52" y1="212" x2="920" y2="212" />
-              <line x1="52" y1="298" x2="920" y2="298" />
-              <line x1="52" y1="350" x2="920" y2="350" />
-            </g>
-            <g className="comparison-chart-y-labels">
-              <text x="12" y="45">800</text>
-              <text x="12" y="131">650</text>
-              <text x="12" y="217">500</text>
-              <text x="12" y="303">350</text>
-              <text x="12" y="355">200</text>
-            </g>
-            <line className="comparison-chart-axis" x1="52" y1="40" x2="52" y2="350" />
-            <line className="comparison-chart-axis" x1="52" y1="350" x2="920" y2="350" />
-            <polyline className="comparison-chart-series comparison-chart-series--baseline" points={baselinePoints} />
-            <polyline className="comparison-chart-series comparison-chart-series--alternative" points={alternativePoints} />
-            <g className="comparison-chart-x-labels">
-              <text x="44" y="382">Jan</text>
-              <text x="198" y="382">Mar</text>
-              <text x="351" y="382">May</text>
-              <text x="506" y="382">Jul</text>
-              <text x="660" y="382">Sep</text>
-              <text x="814" y="382">Nov</text>
-            </g>
-          </svg>
-        </div>
-        <p className="comparison-chart-caption">
-          {baselineName ?? 'Baseline'} vs. {alternativeName ?? 'Alternative'} · {formatMonthRange(dateRange)}
-        </p>
+    <section className="comparison-results" aria-label="Comparison results">
+      <article className="comparison-chart-card comparison-state-card">
+        <ComparisonState status={status} error={requestState?.error} />
       </article>
-
-      <aside className="comparison-summary-card" aria-label="Prototype comparison summary">
-        <p className="prototype-data-label">Prototype summary data</p>
-        <dl>
-          <div>
-            <dt>Average difference</dt>
-            <dd>+22 TAF</dd>
-          </div>
-          <div>
-            <dt>Maximum difference</dt>
-            <dd>+71 TAF</dd>
-          </div>
-          <div>
-            <dt>Comparable months</dt>
-            <dd className="comparison-summary-text">Not calculated</dd>
-          </div>
-        </dl>
-        <p className={hasOverlap ? 'comparison-overlap-status' : 'comparison-overlap-status comparison-overlap-status--invalid'}>
-          <span className="comparison-overlap-icon" aria-hidden="true">
-            {hasOverlap ? '✓' : '!'}
-          </span>
-          <span>{overlapMessage}</span>
-        </p>
-        <p className="comparison-overlap-note">
-          Calendar coverage only; paired time-series data availability is not confirmed.
-        </p>
-        <p className="comparison-summary-unit">Monthly / TAF</p>
-        <PrototypeAction>Save Comparison</PrototypeAction>
-      </aside>
+      <ComparisonSetupSummary
+        dateRange={dateRange}
+        overlap={overlap}
+        overlapStatus={overlapStatus}
+      />
     </section>
   );
 }
