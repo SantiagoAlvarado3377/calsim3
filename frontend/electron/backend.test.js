@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 const { createBackend } = createRequire(import.meta.url)('./backend.cjs');
@@ -14,9 +14,10 @@ function setup(resourceRoot = path.resolve(import.meta.dirname, '../..'), timeou
   services.push(backend);
   return backend;
 }
-afterEach(() => {
+afterEach(async () => {
   services.splice(0).forEach(service => service.stop());
-  directories.splice(0).forEach(dir => rmSync(dir, { recursive: true, force: true }));
+ await Promise.all(directories.splice(0).map(dir =>
+    rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })));
 });
 it('correlates concurrent requests through a real Python process and restarts after stop', async () => {
   const backend = setup();
