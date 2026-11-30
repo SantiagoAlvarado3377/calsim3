@@ -9,9 +9,8 @@
 //   callBackend('list_runs') -> window.calsim.call (preload) -> Electron main
 //     -> Python stdin ... Python stdout -> back here as { ok, result | error }
 //
-// In the browser (npm run dev) and on a Mac without Python there is no backend:
-// isBackendAvailable() is false and callBackend throws BackendError('backend_unavailable').
-// Pages should check isBackendAvailable() and fall back (e.g. session-only Import).
+// isBackendAvailable checks for the preload bridge. Service startup failures
+// are reported by callBackend even when the preload is present.
 //
 // Usage:
 //   import { callBackend, BackendError, getFilePath } from '../services/backend.js';
@@ -71,9 +70,9 @@ export async function callBackend(command, args = {}) {
  * Python needs this path to open a DSS file; the browser alone never reveals it.
  */
 export function getFilePath(file) {
-  if (!file || typeof window === 'undefined' || typeof window.calsim?.getPathForFile !== 'function') return null;
+  if (!file || typeof window === 'undefined' || typeof window.calsim?.pathForFile !== 'function') return null;
   try {
-    return window.calsim.getPathForFile(file) || null; // '' (not on disk) -> null
+    return window.calsim.pathForFile(file) || null; // '' (not on disk) -> null
   } catch {
     return null; // webUtils throws for objects that aren't real Files
   }

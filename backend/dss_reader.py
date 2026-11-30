@@ -1,255 +1,302 @@
-"""Read the catalog of an HEC-DSS file (SCRUM-218 / SCRUM-220).
+"""Read-only HEC-DSS 6/7 reader built on pydsstools (SCRUM Compare Runs).
 
-This is the ONLY file in the project that imports the DSS library (hecdss).
-Everything else asks this module for plain Python dicts and lists. If the team
-later switches to pydsstools, this is the one file that changes. Think of it
-as a translator who is the only person in the office who speaks "DSS": the
-rest of the team just reads the translation.
+Opens a DSS file, lists its monthly time series and reads their observations.
+It never writes to the file and never touches the SQLite database; the service
+(service.py) exposes it as the `dss_catalog` and `dss_read_series` commands.
 
-WHAT "CATALOG" MEANS HERE
-A DSS file is a warehouse of boxes. The catalog is the inventory list: each
-box's label (the pathname), what's measured (units), how often (interval),
-and the first/last dates. It does NOT include the numbers inside the boxes.
-read_catalog() returns exactly the fields the `series` table stores.
-
-THREE THINGS ABOUT hecdss THAT SHAPE THIS FILE (tested on hecdss 0.1.33)
-1. It opens files READ-WRITE. Give it a path that doesn't exist and it
-   quietly CREATES a new 126 KB DSS file there; give it an empty file and it
-   overwrites it with one. So _check_file() makes sure the path exists and
-   really is a DSS file (it starts with "ZDSS") before hecdss ever sees it.
-   A valid file is not modified by reading (a test checks its hash).
-2. It prints dozens of status lines from C code. set_global_debug_level(0)
-   turns that off. (service.py's claim_stdout() is the safety net.)
-3. It stamps period data at the END of the period using DSS's "24:00"
-   convention, which Python can only express as midnight of the NEXT day.
-   October 1921's monthly value comes back as 1921-11-01 00:00, meaning
-   "31 Oct 1921 at 24:00". _to_iso_date() turns that back into 1921-10-31,
-   otherwise every page would show each run starting one month late.
-
-Errors are raised as DssReadError(code). The messages are written for users
-(the Import page shows them as they are).
+pydsstools is imported lazily so the rest of the service works on platforms
+without a wheel (macOS, Linux arm64). It reads DSS 6 on Windows only; on other
+platforms only DSS 7 opens, and every failure is reported as a DssReadError with
+a code React can act on and a message a person can read.
 """
 
-import logging
+import collections
+import math
+import re
+import sys
 from datetime import timedelta
-from pathlib import Path
 
-log = logging.getLogger(__name__)
-
-# What users see for each failure. Codes are stable (React can switch on
-# them); wording can change without breaking anything.
-ERROR_MESSAGES = {
-    "file_not_found": "The selected file could not be found. It may have been moved or deleted.",
-    "not_dss_file": "Unsupported format. Choose an HEC-DSS file with a .dss extension.",
-    "unreadable_file": "This file could not be read as an HEC-DSS file. It may be damaged or use an unsupported DSS version.",
-    "no_time_series": "This HEC-DSS file contains no time series to import.",
-    # Not in the original ticket: the Mac teammate (and anyone who skipped
-    # `pip install`) has no hecdss. The service must still start, so the
-    # library is loaded lazily and its absence becomes a normal error.
-    "dss_library_unavailable": "HEC-DSS files can't be read because the DSS reader isn't installed. "
-                               "See backend/README.md to set it up, then restart the app.",
-}
-
-# Every DSS 6 and 7 file begins with these 4 bytes. Checking them first means
-# hecdss is never handed a random file (see point 1 in the module docstring).
-DSS_MAGIC = b"ZDSS"
-# The version text (e.g. "7-JA") starts at byte 16. Same check heclib's
-# zgetFileVersion and our JS reader (readDssCatalog.js) use.
-VERSION_OFFSET = 16
-
-# Record types we import. Paired data (curves such as storage-area tables),
-# text notes and grids are not time series, so they're skipped.
-TIME_SERIES_TYPES = {"RegularTimeSeries", "IrregularTimeSeries"}
+PYDSSTOOLS_VERSION = "3.1.0"
+MONTHLY_INTERVAL = re.compile(r"^1(?:MON|MONTH)$", re.IGNORECASE)
+# DSS marks missing values with these sentinels; pydsstools' nodata mask is
+# authoritative, the sentinels are a safety net.
+MISSING_SENTINELS = (-901.0, -902.0)
+_MONTHS = {name: number for number, name in enumerate(
+    ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"), start=1)}
 
 
 class DssReadError(Exception):
-    """A file problem the user can act on. `code` is one of ERROR_MESSAGES' keys."""
+    """An expected failure: `code` is for programs, `message` is for people."""
 
-    def __init__(self, code):
-        super().__init__(ERROR_MESSAGES[code])
+    def __init__(self, code, message):
+        super().__init__(message)
         self.code = code
-        self.message = ERROR_MESSAGES[code]
+        self.message = message
 
 
-# =============================================================================
-# Loading the library
-# =============================================================================
+def header_version(path):
+    """DSS version (6 or 7) from the file header, or None for a non-DSS file.
 
-_hecdss = None  # the HecDss class once loaded; None until the first use
-
-
-def load_library():
-    """Import hecdss once, silence its console output, and return the HecDss class.
-
-    Imported here instead of at the top of the file so the service still
-    starts (ping, list_runs, ...) on machines without hecdss. service.py calls
-    this at startup only to log whether DSS reading will work.
-
-    Raises DssReadError("dss_library_unavailable") if it can't be imported.
+    Checked without any DSS library so the answer is the same on every platform.
     """
-    global _hecdss
-    if _hecdss is None:
-        try:
-            from hecdss import HecDss
-        except Exception as error:  # ImportError, or a missing native DLL (OSError)
-            log.warning("hecdss could not be loaded: %s", error)
-            raise DssReadError("dss_library_unavailable") from error
-        # Must happen before the first file is opened, or hecdss prints its
-        # file-stat lines (see point 2 in the module docstring).
-        HecDss.set_global_debug_level(0)
-        _hecdss = HecDss
-    return _hecdss
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(24)
+    except OSError:
+        raise DssReadError("file_not_found", "The selected DSS file could not be opened. Choose the file again.")
+    if head[:4] != b"ZDSS":
+        return None
+    if len(head) < 17:
+        raise DssReadError("corrupt", "The DSS file header is incomplete. Export the file again and retry.")
+    return {ord("6"): 6, ord("7"): 7}.get(head[16], 0)
 
 
-# =============================================================================
-# Public API
-# =============================================================================
+def _open(path, version):
+    """Open `path` read-only with pydsstools. Replaced by a fake in unit tests."""
+    try:
+        from pydsstools.heclib.dss import HecDss
+    except Exception as error:  # noqa: BLE001 - any import failure means no usable library
+        if sys.platform == "win32":
+            hint = (
+                f"Install it with: py -3.12 -m pip install pydsstools=={PYDSSTOOLS_VERSION}. "
+                "Set CALSIM_PYTHON to that Python 3.12 executable before launching the app."
+            )
+        else:
+            hint = (
+                f"pydsstools {PYDSSTOOLS_VERSION} only ships for Windows x64 and Linux x86_64 "
+                "(Python 3.9-3.13). Run CalSim 3 Copilot on Windows to compare DSS files."
+            )
+        raise DssReadError("dss_library_unavailable", f"The DSS reader (pydsstools) is not available: {error}. {hint}")
+    try:
+        return HecDss.Open(str(path), mode="r")
+    except Exception as error:  # noqa: BLE001
+        if "DSS6 not supported" in str(error):
+            raise _dss6_platform_error()
+        raise DssReadError("corrupt", "This DSS file could not be read. It may be damaged; export it again and retry.")
 
-def read_catalog(path):
-    """Return the time series catalog of the DSS file at `path`.
 
-    Result:
-        {
-          "dssVersion": 7 | 6 | None,
-          "series": [ {pathname, partA, partB, partC, partE, partF, units,
-                       dataType, startDate, endDate, valueCount}, ... ]
-        }
+def _dss6_platform_error():
+    return DssReadError(
+        "dss6_unsupported_platform",
+        "This computer cannot read DSS 6 files. Open them on Windows, or convert the file to DSS 7 "
+        "(for example with HEC-DSSVue) and select it again.",
+    )
 
-    - pathname has an EMPTY D part: '/CALSIM/S_SHSTA/STORAGE//1Month/L2020A/'.
-      DSS splits a long series into date blocks (one per decade for monthly
-      data); one catalog row stands for all of them.
-    - startDate / endDate are ISO 'YYYY-MM-DD' (the period-end date of the
-      first and last value, see _to_iso_date).
-    - valueCount is the number of time steps, including missing ones.
-    - Series are sorted by pathname so the result is the same every time.
 
-    Raises DssReadError with code file_not_found, not_dss_file,
-    unreadable_file, no_time_series or dss_library_unavailable.
+def open_dss(path):
+    """Validate the header, then open the file. Returns an open pydsstools handle."""
+    version = header_version(path)
+    if version is None:
+        raise DssReadError("not_dss", "This file is not a HEC-DSS file. Choose a .dss file.")
+    if version == 0:
+        raise DssReadError("unsupported_version", "This DSS file version is not supported. Only DSS 6 and DSS 7 are.")
+    if version == 6 and sys.platform != "win32":
+        raise _dss6_platform_error()
+    return _open(path, version), version
+
+
+def split_pathname(pathname):
+    """('A','B','C','D','E','F') from '/A/B/C/D/E/F/', or None if malformed."""
+    parts = pathname.split("/")
+    if len(parts) != 8 or parts[0] or parts[7]:
+        return None
+    return tuple(parts[1:7])
+
+
+def canonical_pathname(a, b, c, e, f):
+    return f"/{a}/{b}/{c}//{e}/{f}/"
+
+
+def _block_start(d_part):
+    """Sortable (year, month, day) of a D-part like '01JAN1920'; unknown parts sort first."""
+    match = re.match(r"^(\d{1,2})([A-Za-z]{3})(\d{4})$", d_part)
+    if not match or match.group(2).upper() not in _MONTHS:
+        return (0, 0, 0)
+    return (int(match.group(3)), _MONTHS[match.group(2).upper()], int(match.group(1)))
+
+
+def _series_blocks(pathnames, monthly_only):
+    """{(A,B,C,E,F): [block pathnames in date order]} for the file's time series."""
+    groups = collections.defaultdict(list)
+    for pathname in pathnames:
+        parts = split_pathname(pathname)
+        if parts is None or not parts[4]:
+            continue  # not a regular time series (paired data, text, ...)
+        if monthly_only and not MONTHLY_INTERVAL.match(parts[4]):
+            continue
+        groups[(parts[0], parts[1], parts[2], parts[4], parts[5])].append((parts[3], pathname))
+    return {key: [name for _, name in sorted(blocks, key=lambda item: _block_start(item[0]))]
+            for key, blocks in groups.items()}
+
+
+def observation_date(stamp, data_type):
+    """The 'YYYY-MM-DD' an observation belongs to.
+
+    Period data (PER-AVER, PER-CUM, ...) is stamped at the END of its period, so a
+    midnight stamp closes the previous day (monthly values land on the month end).
+    Instantaneous data (INST-VAL, INST-CUM) is a point in time and is never shifted.
     """
-    path = Path(path)
-    dss_version = _check_file(path)
-    HecDss = load_library()
+    moment = stamp.datetime()
+    if (data_type or "").upper().startswith("PER") and (moment.hour, moment.minute, moment.second) == (0, 0, 0):
+        moment -= timedelta(minutes=1)
+    return moment.date().isoformat()
 
-    try:
-        dss = HecDss(str(path))
-    except Exception as error:
-        # hecdss raises a bare Exception("Error opening DSS file.") for a
-        # damaged file or one written by a DSS version it can't read.
-        log.warning("hecdss could not open %s: %s", path, error)
-        raise DssReadError("unreadable_file") from error
 
+def _read_record(dss, pathname, *, trim_missing=False):
     try:
-        series = _read_series(dss)
-    except DssReadError:
-        raise
-    except Exception as error:
-        # One unreadable record fails the whole read on purpose. Importing a
-        # run with silently missing series would be worse than an error.
-        log.warning("Reading the catalog of %s failed: %s", path, error)
-        raise DssReadError("unreadable_file") from error
+        if trim_missing:
+            return dss.read_ts(pathname, value_precision="double", trim_missing=True)
+        return dss.read_ts(pathname, value_precision="double")
+    except Exception as error:  # noqa: BLE001
+        raise DssReadError("corrupt", f"A time series in this DSS file could not be read ({type(error).__name__}).")
+
+
+def _read_block(dss, pathname):
+    record = _read_record(dss, pathname)
+    units = (record.data_units or "").strip()
+    data_type = (record.data_type or "").strip()
+    rows = []
+    for stamp, value, missing in zip(list(record.times), record.values, record.nodata):
+        if stamp.is_undefined():
+            continue
+        number = float(value)
+        rows.append((observation_date(stamp, data_type), None if missing or not math.isfinite(number) or number in MISSING_SENTINELS else number))
+    return units, data_type, rows
+
+
+def _present_dates(rows):
+    return [date for date, value in rows if value is not None]
+
+
+def read_catalog(path, monthly_only=True):
+    """Monthly series of the file: [{a,b,c,e,f,units,dataType,startMonth,endMonth}].
+
+    Each series' D-part blocks are merged. pydsstools pads every block to its full
+    D-part window with missing values, so coverage is the first and last block
+    observation that has a value, not the block bounds. Series with no values are left out.
+    Unreadable blocks encountered while finding coverage are counted and skipped.
+    """
+    dss, version = open_dss(path)
+    try:
+        series = []
+        skipped_blocks = 0
+        first_error = None
+        for (a, b, c, e, f), blocks in _series_blocks(dss.search_path(), monthly_only).items():
+            cache = {}
+
+            def populated_blocks(names):
+                nonlocal skipped_blocks, first_error
+                for name in names:
+                    if name not in cache:
+                        try:
+                            units, data_type, rows = _read_block(dss, name)
+                            cache[name] = units, data_type, _present_dates(rows)
+                        except DssReadError as error:
+                            skipped_blocks += 1
+                            first_error = first_error or error
+                            cache[name] = None
+                    result = cache[name]
+                    if result is not None and result[2]:
+                        yield result
+
+            first = next(populated_blocks(blocks), None)
+            if first is None:
+                continue
+            units, data_type, first_dates = first
+            _, _, last_dates = next(populated_blocks(reversed(blocks)))
+            series.append({
+                "a": a, "b": b, "c": c, "e": e, "f": f,
+                "units": units, "dataType": data_type,
+                "startMonth": first_dates[0][:7], "endMonth": last_dates[-1][:7],
+            })
+        if not series and first_error:
+            raise first_error
+        result = {"version": version, "series": series}
+        if skipped_blocks:
+            result["skippedBlocks"] = skipped_blocks
+        return result
     finally:
-        # Always release the file. On Windows an open handle would stop the
-        # user from moving or deleting the file until the app quits.
         dss.close()
 
-    if not series:
-        raise DssReadError("no_time_series")
-    return {"dssVersion": dss_version, "series": series}
 
-
-# =============================================================================
-# Helpers
-# =============================================================================
-
-def _check_file(path):
-    """Make sure `path` is an existing DSS file. Returns the DSS version (6, 7 or None).
-
-    Runs BEFORE hecdss touches the file (it would create or overwrite it).
-    Order matches what the user most likely did wrong:
-      missing file -> wrong kind of file -> right extension but not DSS inside.
-    """
-    if not path.is_file():
-        raise DssReadError("file_not_found")
-    if path.suffix.lower() != ".dss":
-        raise DssReadError("not_dss_file")
-
+def read_import_catalog(path):
+    """Catalog regular and irregular series in the shape used by the import workflow."""
+    dss, version = open_dss(path)
     try:
-        with path.open("rb") as file:
-            header = file.read(VERSION_OFFSET + 1)
-    except OSError as error:
-        # Exists but can't be opened (locked by another program, no permission).
-        log.warning("Could not read %s: %s", path, error)
-        raise DssReadError("unreadable_file") from error
-
-    # An empty file or a renamed .txt/.xlsx fails here, safely.
-    if not header.startswith(DSS_MAGIC):
-        raise DssReadError("unreadable_file")
-
-    version_char = header[VERSION_OFFSET:VERSION_OFFSET + 1]
-    return {b"6": 6, b"7": 7}.get(version_char)  # None if the header is unusual
-
-def _read_series(dss):
-    """Read every time series record and combine date blocks into one entry each."""
-    # Keyed by the D-less pathname so that, if a future hecdss stops combining
-    # date blocks for us, the blocks still merge into one entry instead of
-    # appearing as duplicates. (0.1.33 already combines them: 21 records -> 10.)
-    combined = {}
-
-    for item in dss.get_catalog().items:
-        record_path = str(item)
-        record_type = dss.get_record_type(record_path).name
-        if record_type not in TIME_SERIES_TYPES:
-            continue
-
-        # get() with the catalog's D range ('01Jan1920-01Jan1950') returns all
-        # date blocks of the series in one object.
-        record = dss.get(record_path)
-        times = list(record.times)
-        pathname = f"/{item.A}/{item.B}/{item.C}//{item.E}/{item.F}/"
-
-        entry = combined.get(pathname)
-        if entry is None:
-            combined[pathname] = {
-                "pathname": pathname,
-                "partA": item.A,
-                "partB": item.B,
-                "partC": item.C,
-                "partE": item.E,
-                "partF": item.F,
-                "units": record.units or "",
-                "dataType": record.data_type or "",
-                "startDate": _to_iso_date(times[0]) if times else None,
-                "endDate": _to_iso_date(times[-1]) if times else None,
-                # len() of the values array: every time step, missing included.
-                "valueCount": len(record.values),
-            }
-        else:
-            # Another block of a series we've already seen: widen the date
-            # range and add up the counts. ISO dates compare correctly as text.
-            if times:
-                start, end = _to_iso_date(times[0]), _to_iso_date(times[-1])
-                entry["startDate"] = min(filter(None, [entry["startDate"], start]))
-                entry["endDate"] = max(filter(None, [entry["endDate"], end]))
-            entry["valueCount"] += len(record.values)
-
-    return [combined[key] for key in sorted(combined)]
+        series = []
+        skipped_blocks = 0
+        first_error = None
+        groups = _series_blocks(dss.path_dict().get("ts", []), monthly_only=False)
+        for (a, b, c, e, f), blocks in sorted(groups.items()):
+            dates = []
+            count = 0
+            units = data_type = ""
+            for pathname in blocks:
+                try:
+                    record = _read_record(dss, pathname, trim_missing=True)
+                except DssReadError as error:
+                    skipped_blocks += 1
+                    first_error = first_error or error
+                    continue
+                if not record.count:
+                    continue
+                block_type = (record.data_type or "").strip()
+                if record.interval > 0:
+                    stamps = (record.start_time, record.end_time)
+                else:
+                    stamps = record.times
+                block_dates = [observation_date(stamp, block_type) for stamp in stamps if not stamp.is_undefined()]
+                if not block_dates:
+                    continue
+                dates.extend((min(block_dates), max(block_dates)))
+                units = units or (record.data_units or "").strip()
+                data_type = data_type or block_type
+                count += record.count
+            if dates:
+                series.append({
+                    "pathname": canonical_pathname(a, b, c, e, f),
+                    "partA": a, "partB": b, "partC": c, "partE": e, "partF": f,
+                    "units": units, "dataType": data_type,
+                    "startDate": min(dates), "endDate": max(dates), "valueCount": count,
+                })
+        if not series:
+            if first_error:
+                raise first_error
+            raise DssReadError("no_time_series", "This HEC-DSS file contains no readable time series.")
+        return {"dssVersion": version, "series": series, "skippedBlocks": skipped_blocks}
+    finally:
+        dss.close()
 
 
-def _to_iso_date(moment):
-    """Turn a hecdss timestamp into the ISO calendar date DSS means by it.
+def read_series(path, a, b, c, e, f):
+    """Every observation of one series in date order: {"points": [{date, value|None}]}.
 
-    DSS writes the end of a day as 24:00 (e.g. '31OCT1921 24:00' = end of
-    October). Python's datetime has no 24:00, so hecdss gives the next
-    midnight instead: 1921-11-01 00:00. Any timestamp exactly at midnight is
-    therefore really "24:00 of the previous day", so we step back one day:
-
-        1921-11-01 00:00  ->  1921-10-31   (October's monthly value)
-        1921-10-02 00:00  ->  1921-10-01   (1 Oct's daily value)
-        1921-12-20 08:00  ->  1921-12-20   (not midnight: unchanged)
-
-    This is the same date HEC-DSSVue shows, and the month (first 7 chars)
-    matches what the JS reader reports, e.g. '1921-10'.
+    Missing observations inside the series are kept as value None so the month stays
+    visible as a gap; the block padding before the first and after the last value is
+    dropped, so the points span the catalog coverage. An unknown series returns no points.
     """
-    if (moment.hour, moment.minute, moment.second, moment.microsecond) == (0, 0, 0, 0):
-        moment = moment - timedelta(days=1)
-    return moment.date().isoformat()
+    dss, _version = open_dss(path)
+    try:
+        wanted = (a.upper(), b.upper(), c.upper(), e.upper(), f.upper())
+        blocks = next((names for key, names in _series_blocks(dss.search_path(), False).items()
+                       if tuple(part.upper() for part in key) == wanted), [])
+        points = []
+        skipped_blocks = 0
+        first_error = None
+        for pathname in blocks:
+            try:
+                rows = _read_block(dss, pathname)[2]
+            except DssReadError as error:
+                skipped_blocks += 1
+                first_error = first_error or error
+                continue
+            points.extend({"date": date, "value": value} for date, value in rows)
+        present = [index for index, point in enumerate(points) if point["value"] is not None]
+        if not present and first_error:
+            raise first_error
+        result = {"points": points[present[0]:present[-1] + 1] if present else []}
+        if skipped_blocks:
+            result["skippedBlocks"] = skipped_blocks
+        return result
+    finally:
+        dss.close()

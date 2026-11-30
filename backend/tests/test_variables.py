@@ -24,6 +24,7 @@ class TestVariables(ServiceTestCase):
         self.assertEqual(len(result['variables']), 1)
         self.assertEqual(result['variables'][0], {
             'id': 1, 'runId': 'run-ready', 'runName': 'Saved baseline',
+            'pathname': '/CALSIM/S_SHSTA/STORAGE//1Month/L2020A/',
             'identifier': 'S_SHSTA', 'description': 'Reservoir conservation',
             'location': 'SHSTA', 'componentType': 'STORAGE', 'nodeCategory': 'Storage',
             'units': 'TAF', 'interval': '1Month', 'startMonth': '2000-01',
@@ -36,6 +37,7 @@ class TestVariables(ServiceTestCase):
                                 ('run-1794268800000', '/UNKNOWN/////'))
         variable = self.call('list_variables')['result']['variables'][0]
         self.assertEqual(variable['identifier'], '/UNKNOWN/////')
+        self.assertEqual(variable['pathname'], '/UNKNOWN/////')
         for field in ('description', 'location', 'units', 'interval', 'startMonth', 'endMonth'):
             self.assertEqual(variable[field], '')
         self.assertEqual(variable['nodeCategory'], 'Other')

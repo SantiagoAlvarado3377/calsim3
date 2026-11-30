@@ -27,9 +27,9 @@ function loadPreload() {
   return { api: exposed.calsim, electron };
 }
 
-it('exposes exactly call and getPathForFile, frozen, and never ipcRenderer', () => {
+it('exposes exactly call and pathForFile, frozen, and never ipcRenderer', () => {
   const { api } = loadPreload();
-  expect(Object.keys(api).sort()).toEqual(['call', 'getPathForFile']);
+  expect(Object.keys(api).sort()).toEqual(['call', 'pathForFile']);
   expect(Object.isFrozen(api)).toBe(true); // page scripts can't swap the functions
   expect('ipcRenderer' in api).toBe(false);
 });
@@ -45,6 +45,6 @@ it('forwards call() to the calsim:command channel', async () => {
 it('gets file paths from webUtils (File.path is gone in Electron 32+)', () => {
   const { api, electron } = loadPreload();
   const file = { name: 'baseline.dss' };
-  expect(api.getPathForFile(file)).toBe('C:\\runs\\baseline.dss');
+  expect(api.pathForFile(file)).toBe('C:\\runs\\baseline.dss');
   expect(electron.webUtils.getPathForFile).toHaveBeenCalledWith(file);
 });

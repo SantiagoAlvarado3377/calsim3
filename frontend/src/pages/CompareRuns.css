@@ -16,6 +16,31 @@
   align-items: start;
 }
 
+.comparison-source-select {
+  display: grid;
+  gap: 9px;
+  width: min(340px, 100%);
+  margin-bottom: 22px;
+}
+
+.comparison-source-select label {
+  margin-left: 12px;
+  color: #1d2d3e;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.comparison-source-select select {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid #cbdced;
+  border-radius: 10px;
+  background: #fff;
+  color: #1d2d3e;
+  font: inherit;
+}
+
 .comparison-field {
   position: relative;
   min-width: 0;
@@ -212,11 +237,16 @@
   background: #fff;
 }
 
-.comparison-fixture-notice {
+.comparison-fixture-notice,
+.comparison-source-notice {
   margin: 8px 0 0;
   color: #9a5b18;
   font-size: 13px;
   font-weight: 700;
+}
+
+.comparison-applied-heading {
+  margin-bottom: 24px;
 }
 
 .comparison-applied-variable,
@@ -230,8 +260,14 @@
 }
 
 .comparison-table-wrap {
-  margin-top: 26px;
+  margin-top: 34px;
   overflow-x: auto;
+}
+
+.comparison-table-wrap h3 {
+  margin: 0 0 12px;
+  color: #315779;
+  font-size: 16px;
 }
 
 .comparison-table-wrap table {
@@ -263,6 +299,11 @@
 .comparison-table-wrap tbody td {
   color: #172839;
   font-variant-numeric: tabular-nums;
+}
+
+.comparison-table-wrap .comparison-table-empty {
+  color: #5f7e9e;
+  text-align: center;
 }
 
 .comparison-chart-card,
@@ -381,6 +422,20 @@
   stroke: #0096a8;
 }
 
+.comparison-chart-point {
+  stroke: #fff;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.comparison-chart-point--baseline {
+  fill: #2379ce;
+}
+
+.comparison-chart-point--alternative {
+  fill: #0096a8;
+}
+
 .comparison-chart-caption {
   margin: 22px 0 0;
   color: #597797;
@@ -459,6 +514,42 @@
 
 .comparison-summary-card .comparison-prototype-action {
   width: 100%;
+}
+
+.comparison-state-card {
+  display: grid;
+  min-height: 320px;
+  place-items: center;
+}
+
+.comparison-state-message {
+  max-width: 520px;
+  text-align: center;
+}
+
+.comparison-state-message h2 {
+  margin: 0 0 12px;
+  color: #1d2d3e;
+  font-size: 22px;
+}
+
+.comparison-state-message p,
+.comparison-empty-message {
+  margin: 0;
+  color: #5f7e9e;
+  line-height: 1.5;
+}
+
+.comparison-state-message--error h2,
+.comparison-state-message--error p {
+  color: #a13a2d;
+}
+
+.comparison-empty-message {
+  padding: 72px 24px;
+  border: 1px dashed #b8cde0;
+  border-radius: 14px;
+  text-align: center;
 }
 
 @media (max-width: 1280px) {

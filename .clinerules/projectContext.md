@@ -10,7 +10,7 @@ CalSim 3 Copilot is a desktop app for MBK Engineers. Engineers import CalSim 3 o
 
 - **Frontend:** React 19 + Vite, plain JavaScript (`.js` / `.jsx`). This project is JS-only.
 - **Desktop shell:** Electron, packaged as a portable Windows app with electron-builder.
-- **Backend:** Python data service in `backend/`. It reads HEC-DSS files with `hecdss` and owns the SQLite database.
+- **Backend:** Python data service in `backend/`. It reads HEC-DSS files with `pydsstools` and owns the SQLite database. The Windows reader supports DSS 6 and 7.
 - **Database:** SQLite, defined by `db/schema.sql` (`runs` and `series` tables, `run_summary` view).
 - **Tests:** Vitest + React Testing Library for the frontend, Python `unittest` for `backend/` and `db/`.
 

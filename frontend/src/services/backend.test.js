@@ -77,16 +77,16 @@ describe('in the desktop app', () => {
 
   it('returns the real path of a picked file', () => {
     const file = new File(['x'], 'baseline.dss');
-    window.calsim = { call: vi.fn(), getPathForFile: vi.fn().mockReturnValue('C:\\runs\\baseline.dss') };
+    window.calsim = { call: vi.fn(), pathForFile: vi.fn().mockReturnValue('C:\\runs\\baseline.dss') };
     expect(getFilePath(file)).toBe('C:\\runs\\baseline.dss');
-    expect(window.calsim.getPathForFile).toHaveBeenCalledWith(file);
+    expect(window.calsim.pathForFile).toHaveBeenCalledWith(file);
   });
 
   it('returns null when the file has no path or the lookup fails', () => {
-    window.calsim = { call: vi.fn(), getPathForFile: vi.fn().mockReturnValue('') };
+    window.calsim = { call: vi.fn(), pathForFile: vi.fn().mockReturnValue('') };
     expect(getFilePath(new File(['x'], 'memory.dss'))).toBe(null);
 
-    window.calsim.getPathForFile = vi.fn(() => { throw new TypeError('not a File'); });
+    window.calsim.pathForFile = vi.fn(() => { throw new TypeError('not a File'); });
     expect(getFilePath({})).toBe(null);
     expect(getFilePath(null)).toBe(null);
   });
