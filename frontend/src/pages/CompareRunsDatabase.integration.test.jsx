@@ -6,11 +6,14 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import CompareRuns from './CompareRuns.jsx';
 import { comparisonSeriesIdFromPathname } from '../features/comparison/databaseComparisonProvider.js';
 
+const { pythonCommand } = createRequire(import.meta.url)('../../electron/backend.cjs');
+const python = pythonCommand();
 const repoRoot = resolve(import.meta.dirname, '../../..');
 const servicePath = join(repoRoot, 'backend/service.py');
 const tempDirectories = new Set();
@@ -89,14 +92,14 @@ add_series("copy", zero_path, "TAF", zero_points)
 connection.commit()
 connection.close()
 `;
-  execFileSync('python3', ['-c', seedScript, dataDirectory], {
+  execFileSync(python.command, [...python.args, '-c', seedScript, dataDirectory], {
     cwd: repoRoot,
     stdio: 'pipe',
   });
 }
 
 async function startService(dataDirectory) {
-  const child = spawn('python3', [servicePath, '--data-dir', dataDirectory], {
+  const child = spawn(python.command, [...python.args, servicePath, '--data-dir', dataDirectory], {
     cwd: repoRoot,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -224,6 +227,9 @@ describe('Compare Runs database integration', () => {
       name: 'Baseline and Alternative comparison chart',
     });
     expect(chart).toBeTruthy();
+    const heading = screen.getByRole('heading', { level: 2, name: /comparison$/ });
+    expect(heading.textContent).toBe(`${mainPath} · TAF comparison`);
+    expect(heading.textContent).not.toContain('["');
     const table = within(screen.getByRole('table', { name: 'Aligned monthly observations' }));
     expect(table.getByText('Feb 2020')).toBeTruthy();
     expect(table.getByText('Apr 2020')).toBeTruthy();
@@ -338,7 +344,7 @@ describe('Compare Runs database integration', () => {
     fireEvent.change(screen.getByLabelText('Variable'), {
       target: { value: comparisonSeriesIdFromPathname(mainPath) },
     });
-    execFileSync('python3', ['-c', `
+    execFileSync(python.command, [...python.args, '-c', `
 import sqlite3, sys
 connection = sqlite3.connect(sys.argv[1])
 connection.execute("DROP TABLE series_values")

@@ -282,6 +282,7 @@ function AppliedSummary({ result, metrics, overlap, overlapStatus }) {
 export function ComparisonPreview({
   baselineName,
   alternativeName,
+  variableLabel,
   dateRange,
   overlap,
   overlapStatus,
@@ -303,7 +304,7 @@ export function ComparisonPreview({
         <article className="comparison-applied-card">
           <div className="comparison-card-heading comparison-applied-heading">
             <div>
-              <h2>{result.variableId} comparison</h2>
+              <h2>{variableLabel || 'Selected variable'} comparison</h2>
               <p className="comparison-source-notice">
                 {result.source?.label ?? 'Comparison data source unavailable'}
               </p>

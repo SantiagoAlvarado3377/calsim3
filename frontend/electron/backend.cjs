@@ -3,6 +3,12 @@ const { createInterface } = require('node:readline');
 const path = require('node:path');
 
 const ALLOWED_COMMANDS = new Set(['ping', 'list_runs', 'list_variables', 'read_variable_values']);
+// Windows: `py -3` (python3 may be the Microsoft Store alias). Elsewhere: python3.
+// CALSIM_PYTHON overrides both and receives no launcher arguments.
+function pythonCommand({ platform = process.platform, env = process.env } = {}) {
+  if (env.CALSIM_PYTHON) return { command: env.CALSIM_PYTHON, args: [] };
+  return platform === 'win32' ? { command: 'py', args: ['-3'] } : { command: 'python3', args: [] };
+}
 const failure = (code, message) => ({ ok: false, error: { code, message } });
 
 // One private service per desktop process. Requests are correlated by id;
@@ -19,9 +25,8 @@ function createBackend({ resourceRoot, dataDir, log = () => {}, timeout = 30000 
     pending.clear();
   }
   function start() {
-    const interpreter = process.env.CALSIM_PYTHON || (process.platform === 'win32' ? 'py' : 'python3');
-    const prefix = !process.env.CALSIM_PYTHON && process.platform === 'win32' ? ['-3'] : [];
-    const processChild = spawn(interpreter, [...prefix, '-u', path.join(resourceRoot, 'backend/service.py'), '--data-dir', dataDir], {
+    const python = pythonCommand();
+    const processChild = spawn(python.command, [...python.args, '-u', path.join(resourceRoot, 'backend/service.py'), '--data-dir', dataDir], {
       windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
     });
     child = processChild;
@@ -90,4 +95,4 @@ function createBackend({ resourceRoot, dataDir, log = () => {}, timeout = 30000 
   return { call, stop };
 }
 
-module.exports = { createBackend };
+module.exports = { createBackend, pythonCommand };

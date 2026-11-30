@@ -340,6 +340,11 @@ it('compares imported DSS monthly values using the Variable Search pathname', as
   const summary = within(screen.getByRole('complementary', {
     name: 'Applied comparison summary',
   }));
+  const heading = screen.getByRole('heading', { level: 2, name: /comparison$/ });
+  expect(heading.textContent).toBe(
+    `/${expectedSeries.a}/${expectedSeries.b}/${expectedSeries.c}//${expectedSeries.e}/${expectedSeries.f}/ · ${expectedSeries.units} comparison`,
+  );
+  expect(heading.textContent).not.toContain('["');
   expect(table.getByText('Oct 1921')).toBeTruthy();
   const firstObservation = within(table.getAllByRole('row')[1]);
   expect(firstObservation.getAllByText(String(expectedSeries.points[0].value))).toHaveLength(2);
@@ -479,4 +484,34 @@ describe('comparison calendar overlap status', () => {
     expect(summary.getByText('Calendar overlap unavailable: invalid date coverage')).toBeTruthy();
     expect(summary.queryByText('No calendar date overlap')).toBeNull();
   });
+});
+
+it('shows an actionable error when a session DSS file is not version 7', async () => {
+  const version6Bytes = new Uint8Array(dssFixtureBytes);
+  version6Bytes[16] = '6'.charCodeAt(0);
+  const goodRun = {
+    id: 'good', name: 'Good run', source: 'good.dss',
+    file: new NodeFile([dssFixtureBytes], 'good.dss'),
+  };
+  const oldRun = {
+    id: 'old', name: 'DCR2023 run', source: 'dcr.dss',
+    file: new NodeFile([version6Bytes], 'dcr.dss'),
+  };
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  render(
+    <ActiveRunContext.Provider value={{
+      runs: [goodRun, oldRun],
+      activeRunId: goodRun.id,
+      onActiveRunChange: vi.fn(),
+    }}>
+      <CompareRuns initialDataSource="session" />
+    </ActiveRunContext.Provider>,
+  );
+
+  expect(await screen.findByText(
+    /DCR2023 run: Only HEC-DSS version 7 files are supported\. Convert this file to DSS 7/,
+  )).toBeTruthy();
+  expect(screen.getByText('Two readable DSS files are required for comparison.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Apply Comparison' }).disabled).toBe(true);
 });

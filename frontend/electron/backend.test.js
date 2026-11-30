@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-const { createBackend } = createRequire(import.meta.url)('./backend.cjs');
+const { createBackend, pythonCommand } = createRequire(import.meta.url)('./backend.cjs');
 const directories = [];
 const services = [];
 function setup(resourceRoot = path.resolve(import.meta.dirname, '../..'), timeout) {
@@ -47,4 +47,13 @@ it('terminates a stalled service without letting its exit cancel a restarted req
   expect((await backend.call('ping')).error.message).toContain('timed out');
   writeFileSync(script, 'import sys, json\nfor line in sys.stdin:\n r=json.loads(line)\n print(json.dumps({"id":r["id"],"ok":True,"result":"restarted"}), flush=True)\n');
   expect((await backend.call('ping')).result).toBe('restarted');
+});
+it('selects the Python interpreter per platform and honours CALSIM_PYTHON', () => {
+  expect(pythonCommand({ platform: 'win32', env: {} })).toEqual({ command: 'py', args: ['-3'] });
+  expect(pythonCommand({ platform: 'darwin', env: {} })).toEqual({ command: 'python3', args: [] });
+  expect(pythonCommand({ platform: 'linux', env: {} })).toEqual({ command: 'python3', args: [] });
+  expect(pythonCommand({ platform: 'win32', env: { CALSIM_PYTHON: 'C:\\Python\\python.exe' } }))
+    .toEqual({ command: 'C:\\Python\\python.exe', args: [] });
+  expect(pythonCommand({ platform: 'linux', env: { CALSIM_PYTHON: '/opt/py/bin/python' } }))
+    .toEqual({ command: '/opt/py/bin/python', args: [] });
 });

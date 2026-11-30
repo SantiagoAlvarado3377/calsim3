@@ -198,10 +198,19 @@ function CompareRuns({
         }
       : variableId
   ));
+  const appliedVariableId = currentRequestState.result?.variableId;
+  const appliedVariableOption = variableOptions.find(option => (
+    (typeof option === 'string' ? option : option.id) === appliedVariableId
+  ));
+  const appliedVariableLabel = typeof appliedVariableOption === 'string'
+    ? appliedVariableOption
+    : appliedVariableOption?.label;
   const catalogErrors = sessionCatalog.errors.map(({ run, error }) => ({
     runName: run.name,
     message: error instanceof DssFormatError
-      ? error.message
+      ? (error.code === 'unsupported-version'
+        ? `${error.message} Convert this file to DSS 7 (for example with HEC-DSSVue) and import it again.`
+        : error.message)
       : 'Unable to read this DSS file. Re-import the file and try again.',
   }));
 
@@ -307,6 +316,7 @@ function CompareRuns({
         <ComparisonPreview
           baselineName={view.baselineRun?.name}
           alternativeName={view.alternativeRun?.name}
+          variableLabel={appliedVariableLabel}
           dateRange={state.dateRange}
           overlap={view.overlap}
           overlapStatus={view.overlapStatus}
