@@ -58,6 +58,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import database  # noqa: E402  (must come after the sys.path line above)
+import dss_reader  # noqa: E402  (the only module that touches hecdss)
 
 # Bump when the protocol or commands change in a way Electron should know about.
 VERSION = "0.1.0"
@@ -151,6 +152,27 @@ def read_variable_values(args, ctx):
     if result is None:
         raise CommandError("variable_not_found", "This variable is no longer available. Return to search and try again.")
     return result
+
+# =============================================================================
+# Request handling (pure functions: no stdin/stdout, easy to test)
+
+@command("read_catalog")
+def read_catalog(args, ctx):
+    """Time series catalog of a DSS file on disk (SCRUM-220). Reads only, saves nothing.
+
+    args: {"path": "C:\\...\\baseline.dss"} (React gets the path from
+    getPathForFile). Result shape: see dss_reader.read_catalog.
+    """
+    path = args.get("path")
+    if not isinstance(path, str) or not path.strip():
+        raise CommandError("invalid_args", "Choose an HEC-DSS file to read.")
+    try:
+        return dss_reader.read_catalog(path)
+    except dss_reader.DssReadError as error:
+        # Same code and user-facing message, passed straight to React.
+        raise CommandError(error.code, error.message) from error
+
+
 
 
 # =============================================================================
@@ -282,6 +304,19 @@ def main(argv=None):
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(levelname)s %(message)s")
 
     protocol = claim_stdout()
+
+
+    # Load hecdss now (after claim_stdout, so anything it prints goes to the
+    # log) and say in desktop.log whether DSS reading will work. A missing
+    # library is NOT fatal: ping, list_runs, etc. still work, and read_catalog
+    # returns dss_library_unavailable with a message saying how to fix it.
+    try:
+        dss_reader.load_library()
+        log.info("DSS reader ready")
+    except dss_reader.DssReadError:
+        log.warning("DSS reader unavailable: install backend/requirements.txt to read .dss files")
+
+        
 
     # Read stdin as UTF-8 regardless of the Windows code page, matching what
     # Electron writes.

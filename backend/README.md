@@ -15,6 +15,7 @@ two processes talk over the child process's stdin/stdout pipes, one JSON message
 | File | What it is |
 |---|---|
 | `service.py` | Entry point: reads requests from stdin, runs the command, writes the reply to stdout |
+| `dss_reader.py` | Reads HEC-DSS files. The **only** file that imports `hecdss` |
 | `database.py` | Opens `calsim.db`, runs `db/schema.sql`, database queries (`list_runs`, `list_variables`, `read_variable_values`) |
 | `requirements.txt` | Python packages (`hecdss`, `numpy`) |
 | `tests/` | `unittest` tests (standard library only) |
@@ -40,7 +41,7 @@ py -3 -m unittest discover backend/tests -v
 (`python` or `python3` instead of `py -3` on other systems.) The tests create temporary folders
 and delete them afterwards; they never touch your real `.calsim-data.local/`. One test starts
 `service.py` as a real child process, the same way Electron does.
-
+The DSS reader tests need `hecdss`; without it (e.g. on a Mac) they are skipped, not failed.
 The schema has its own tests: `py -3 -m unittest db/test_schema.py -v`.
 
 ## Running the service by hand
@@ -98,6 +99,8 @@ but don't rely on it.)
 | `read_variable_values` | `{ "variableId": 1 }` | `{ variableId, units, points: [{ date, value }] }` for one ready series, oldest first; missing values are `null` |
 | `list_runs` | none | Array of runs, newest first, same camelCase shape as `createRun()` in `frontend/src/data/runModel.js`, plus `errorMessage` and `dssVersion`. `catalogSummary` is `{ seriesCount, variableCount, startDate, endDate }` for `ready` runs, `null` otherwise |
 
+| `read_catalog` | `{ "path": "C:\\...\\run.dss" }` | `{ dssVersion, series: [...] }`, the time series catalog of a DSS file on disk. Reads only, saves nothing. See below |
+
 ### Variable Search catalog (SCRUM-212)
 
 `list_variables` takes no arguments and returns `{ runs, variables, waterYearTypes: {} }`.
@@ -109,6 +112,42 @@ records or time-series values are generated. Water-year classifications are unav
 this catalog and the control is disabled. Search, filters, sorting and paging operate on
 this returned snapshot. An existing database is upgraded with an empty `series.description`
 column without replacing its data.
+
+### Reading a DSS catalog (SCRUM-220)
+
+`read_catalog` returns `{ dssVersion, series }`. `dssVersion` is `7`, `6` or `null`. Each
+series has `pathname`, `partA`, `partB`, `partC`, `partE`, `partF`, `units`, `dataType`,
+`startDate`, `endDate` and `valueCount`: the same fields as the `series` table.
+
+- Regular and irregular time series only; paired data, text and grids are skipped.
+- `pathname` has an empty D part (`/CALSIM/S_SHSTA/STORAGE//1Month/L2020A/`): one entry
+  stands for all of a series' date blocks.
+- `startDate` / `endDate` are ISO `YYYY-MM-DD` **period-end** dates. hecdss reports DSS's
+  "31OCT1921 24:00" as `1921-11-01 00:00`; we convert it back to `1921-10-31`, so the month
+  is the one the value belongs to (October), matching HEC-DSSVue and the JS reader.
+- `valueCount` counts time steps, including missing values.
+- The interval (E part) is spelled the way hecdss returns it: `1Month`, `1Day`, `IR-Year`
+  (not `1MON`).
+
+Errors (codes are stable, messages are shown to users):
+
+| Code | When |
+|---|---|
+| `invalid_args` | No `path`, or it isn't a non-empty string |
+| `file_not_found` | Nothing at that path (or it's a folder) |
+| `not_dss_file` | Extension isn't `.dss` (any case) |
+| `unreadable_file` | Not a DSS file inside, damaged, DSS 6, or locked by another program |
+| `no_time_series` | A valid DSS file with no time series |
+| `dss_library_unavailable` | `hecdss` isn't installed (e.g. on a Mac) |
+
+**Why the file is checked before hecdss opens it:** hecdss opens files read-write. Given a
+path that doesn't exist it creates a new DSS file there, and it overwrites an empty file.
+`dss_reader.py` checks that the file exists and starts with `ZDSS` first. Reading a valid
+file does not change it (a test checks the file's hash).
+
+At startup the service logs `DSS reader ready` or `DSS reader unavailable: ...` to
+`desktop.log`. A missing `hecdss` is not fatal; every other command keeps working.
+
 
 Electron permits only allow-listed commands from its own main frame. Requests have a
 30-second timeout; a stopped/stalled service is restarted on retry. Quitting closes stdin.
