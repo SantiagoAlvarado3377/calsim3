@@ -94,3 +94,113 @@ def list_runs(connection):
         {
           "id", "name", "description", "source", "filePath", "importedAt",
           "status", "catalogSummary": {seriesCount, variableCount, startDate, endDate} | None,
+          "errorMessage", "dssVersion"
+        }
+
+    Two small additions beyond createRun(): errorMessage and dssVersion. They
+    are real columns (db/README.md lists them as "filled in by the future
+    import pipeline"), and the failure screen will need errorMessage, so we
+    return them now rather than changing the shape later. `file` is NOT
+    returned: it's a browser File object that only exists for one session.
+    """
+    # JOIN the run_summary VIEW so the counts come from the database, computed
+    # fresh on every read (they can never go stale). Every run has a row in the
+    # view because the view LEFT JOINs series, so a plain JOIN is safe here.
+    # Newest first: imported_at is ISO 8601 text, which sorts correctly as text.
+    # id DESC breaks ties if two runs were imported in the same millisecond.
+    rows = connection.execute(
+        _RUN_SELECT + " ORDER BY r.imported_at DESC, r.id DESC"
+    ).fetchall()
+    return [_run_row_to_dict(row) for row in rows]
+
+
+def get_run(connection, run_id):
+    """One saved run by its text id, or None when it no longer exists."""
+    row = connection.execute(
+        _RUN_SELECT + " WHERE r.id = ?", (run_id,)
+    ).fetchone()
+    return _run_row_to_dict(row) if row is not None else None
+
+
+def _run_row_to_dict(row):
+    """One database row -> the camelCase dict the React side expects."""
+    # catalogSummary follows createRun()'s rule: None means "catalog not read",
+    # which is different from "read and empty". Only a 'ready' run has a read
+    # catalog. A 'processing' run hasn't finished reading, and a 'failed' run
+    # never will, so both get None instead of a misleading "0 series".
+    if row["status"] == "ready":
+        catalog_summary = {
+            "seriesCount": row["series_count"],
+            "variableCount": row["variable_count"],
+            "startDate": row["start_date"],
+            "endDate": row["end_date"],
+        }
+    else:
+        catalog_summary = None
+
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "description": row["description"],
+        # Column is source_file_name, JS field is `source` (see db/README.md).
+        "source": row["source_file_name"],
+        "filePath": row["file_path"],
+        "importedAt": row["imported_at"],
+        "status": row["status"],
+        "catalogSummary": catalog_summary,
+        "errorMessage": row["error_message"],
+        "dssVersion": row["dss_version"],
+    }
+
+
+def variable_catalog(connection):
+    """Saved, ready-run catalog; never reads files or fabricates metadata."""
+    rows = connection.execute(
+        """SELECT s.*, r.name AS run_name FROM series s
+           JOIN runs r ON r.id = s.run_id WHERE r.status = ?
+           ORDER BY s.id""", ("ready",)
+    ).fetchall()
+    categories = {"S": "Storage", "C": "Channel", "D": "Diversion",
+                  "I": "Inflow", "R": "Return", "E": "Evaporation"}
+    variables = []
+    for row in rows:
+        identifier = row["part_b"] or row["pathname"]
+        prefix, separator, location = identifier.partition("_")
+        variables.append({
+            "id": row["id"], "runId": row["run_id"], "runName": row["run_name"],
+            "pathname": row["pathname"],
+            "identifier": identifier, "description": row["description"],
+            "location": location if separator else "",
+            "componentType": row["part_c"] or "",
+            "nodeCategory": categories.get(prefix, "Other"),
+            "units": row["units"] or "", "interval": row["part_e"] or "",
+            "startMonth": (row["start_date"] or "")[:7],
+            "endMonth": (row["end_date"] or "")[:7],
+            "source": "database",
+        })
+    return {"runs": [run for run in list_runs(connection) if run["status"] == "ready"],
+            "variables": variables, "waterYearTypes": {}}
+
+
+def variable_values(connection, variable_id):
+    """Ordered saved values for one ready series; None means unavailable series."""
+    series = connection.execute(
+        """SELECT s.id, s.units FROM series s JOIN runs r ON r.id = s.run_id
+           WHERE s.id = ? AND r.status = ?""", (variable_id, "ready")
+    ).fetchone()
+    if series is None:
+        return None
+    points = []
+    for row in connection.execute(
+        "SELECT date, value FROM series_values WHERE series_id = ? ORDER BY date", (variable_id,)
+    ):
+        # Missing and non-finite data must never become NaN/Infinity in JSON.
+        # Preserve missing dates as gaps so the chart does not join across them.
+        try:
+            date.fromisoformat(row["date"])
+        except ValueError:
+            continue
+        value = row["value"]
+        value = value if isinstance(value, (int, float)) and math.isfinite(value) else None
+        points.append({"date": row["date"], "value": value})
+    return {"variableId": series["id"], "units": series["units"] or "", "points": points}
