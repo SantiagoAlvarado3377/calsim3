@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from '../App.jsx';
+import { getVariableSearchData } from '../data/variableSearch.js';
+import AnalysisResults from '../features/anomalyDetection/AnalysisResults.jsx';
 import AnomalyDetection from './AnomalyDetection.jsx';
 
 afterEach(() => {
@@ -15,6 +17,21 @@ const variableSelect = () => screen.getByRole('combobox', { name: 'Supported mon
 const rangeSelect = () => screen.getByRole('combobox', { name: 'Date range' });
 const analyze = () => screen.getByRole('button', { name: 'Analyze', exact: true });
 const advanceAnalysis = () => act(() => { vi.advanceTimersByTime(1200); });
+
+function inspectFinding(button) {
+  // jsdom does not implement native modal opening.
+  const prototype = window.HTMLDialogElement.prototype;
+  if (prototype.showModal) {
+    fireEvent.click(button);
+    return;
+  }
+  prototype.showModal = function () { this.open = true; };
+  try {
+    fireEvent.click(button);
+  } finally {
+    delete prototype.showModal;
+  }
+}
 
 it('opens from Dashboard and keeps dependent controls disabled with no imported runs', () => {
   render(<App />);
@@ -88,10 +105,69 @@ it('shows each processing status and automatically opens results for the submitt
   expect(statuses()).toEqual(['Complete', 'Complete', 'In progress']);
   advanceAnalysis();
 
-  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Analysis results' }));
-  expect(screen.getByText('Sep 2022')).toBeTruthy();
-  expect(screen.getByText('May 2024')).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: '2 findings require review' }));
+  act(() => { vi.advanceTimersByTime(6000); });
+  expect(screen.getByRole('heading', { name: '2 findings require review' })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Analyzing monthly time-series data.' })).toBeNull();
+  const findings = screen.getByRole('region', { name: 'Flagged findings' });
+  expect(within(findings).getByText('2 findings')).toBeTruthy();
+  expect(within(findings).getByText('Sep 2022')).toBeTruthy();
+  expect(within(findings).getByText('May 2024')).toBeTruthy();
+  const chart = screen.getByRole('img', { name: 'Flagged Monthly Periods' });
+  expect(Array.from(chart.querySelectorAll('circle title'), title => title.textContent))
+    .toEqual(['Sep 2022 flagged observation', 'May 2024 flagged observation']);
+  expect(within(chart).getByText('Observed value (TAF)')).toBeTruthy();
+  const inspect = within(findings).getByRole('button', { name: 'Inspect Finding for May 2024' });
+  inspectFinding(inspect);
+  const details = screen.getByRole('dialog', { name: 'May 2024 finding' });
+  expect(within(details).getByText('Severity: High')).toBeTruthy();
+  expect(within(details).getByText('Observed: 3,680 TAF')).toBeTruthy();
+  expect(within(details).getByRole('heading', { name: 'Sample explanation' })).toBeTruthy();
+  expect(within(details).getByText(/spring refill/)).toBeTruthy();
+  expect(within(details).getByRole('button', { name: 'Close finding details' })).toBeTruthy();
+  fireEvent(details, new Event('close'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(inspect);
   expect(screen.queryByRole('button', { name: 'Cancel Analysis' })).toBeNull();
+});
+
+it('reviews one finding, reviews the rest in bulk, and starts the next analysis with fresh statuses', () => {
+  vi.useFakeTimers();
+  render(<AnomalyDetection />);
+  fireEvent.click(screen.getByRole('button', { name: 'Explore sample data' }));
+  fireEvent.click(analyze());
+  for (let step = 0; step < 3; step++) advanceAnalysis();
+
+  const panel = screen.getByRole('region', { name: 'Flagged findings' });
+  const [september, may] = within(panel).getAllByRole('listitem');
+  const inspectMay = within(may).getByRole('button', { name: 'Inspect Finding for May 2024' });
+  inspectFinding(inspectMay);
+  let dialog = screen.getByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Mark as Reviewed' }));
+  expect(within(dialog).getByRole('status').textContent).toBe('Reviewed');
+  expect(within(dialog).getByRole('button', { name: 'Reviewed' }).disabled).toBe(true);
+  expect(within(may).getByText('Reviewed')).toBeTruthy();
+  expect(within(september).getByText('Pending review')).toBeTruthy();
+  fireEvent(dialog, new Event('close'));
+
+  inspectFinding(inspectMay);
+  dialog = screen.getByRole('dialog');
+  expect(within(dialog).getByRole('button', { name: 'Reviewed' }).disabled).toBe(true);
+  fireEvent(dialog, new Event('close'));
+
+  fireEvent.click(within(panel).getByRole('button', { name: 'Mark as Reviewed' }));
+  expect(within(panel).getByRole('button', { name: 'Reviewed' }).disabled).toBe(true);
+  expect(within(september).getByText('Reviewed')).toBeTruthy();
+  inspectFinding(within(september).getByRole('button', { name: 'Inspect Finding for Sep 2022' }));
+  dialog = screen.getByRole('dialog', { name: 'Sep 2022 finding' });
+  expect(within(dialog).getByRole('button', { name: 'Reviewed' }).disabled).toBe(true);
+  fireEvent(dialog, new Event('close'));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Run Another Analysis' }));
+  fireEvent.click(analyze());
+  for (let step = 0; step < 3; step++) advanceAnalysis();
+  expect(screen.getByRole('heading', { name: '2 findings require review' })).toBeTruthy();
+  expect(screen.getAllByText('Pending review')).toHaveLength(2);
 });
 
 it('cancels an active preview, preserves the configuration, and can rerun with zero sample findings', () => {
@@ -106,7 +182,7 @@ it('cancels an active preview, preserves the configuration, and can rerun with z
   fireEvent.click(screen.getByRole('button', { name: 'Cancel Analysis' }));
   act(() => { vi.runAllTimers(); });
 
-  expect(screen.queryByRole('heading', { name: 'Analysis results' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Flagged Monthly Periods' })).toBeNull();
   expect(document.activeElement).toBe(analyze());
   expect([runSelect().value, variableSelect().value]).toEqual(selection);
   expect(rangeSelect().value).toBe('2025-01/2025-12');
@@ -114,10 +190,14 @@ it('cancels an active preview, preserves the configuration, and can rerun with z
 
   fireEvent.click(analyze());
   for (let step = 0; step < 3; step++) advanceAnalysis();
-  expect(screen.getByRole('heading', { name: 'Analysis results' })).toBeTruthy();
-  expect(screen.getByText('No sample findings in the selected date range.')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '0 findings require review' })).toBeTruthy();
+  expect(screen.getByText('No flagged findings in the selected date range.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Mark as Reviewed' }).disabled).toBe(true);
+  expect(screen.getByRole('img', { name: 'Flagged Monthly Periods' }).querySelectorAll('circle title')).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: 'Run Another Analysis' }));
+  expect([runSelect().value, variableSelect().value]).toEqual(selection);
   expect(rangeSelect().value).toBe('2025-01/2025-12');
+  expect(screen.getByRole('slider', { name: 'Sensitivity' }).value).toBe('82');
 });
 
 it('uses the existing imported DSS catalog and only offers eligible monthly series', async () => {
@@ -149,5 +229,29 @@ it('uses the existing imported DSS catalog and only offers eligible monthly seri
   for (let step = 0; step < 3; step++) advanceAnalysis();
   expect(screen.getByRole('heading', { name: 'Analysis results' })).toBeTruthy();
   expect(screen.getByText(/Findings for this imported run will be available/)).toBeTruthy();
-  expect(screen.queryByRole('heading', { name: 'Sample findings' })).toBeNull();
+  vi.useRealTimers();
+  const chart = await screen.findByRole('img', { name: 'Flagged Monthly Periods' });
+  expect(within(chart).getByText('Observed value (CFS)')).toBeTruthy();
+  expect(within(chart).getByText('Oct 1921')).toBeTruthy();
+  expect(within(chart).getByText('Sep 1931')).toBeTruthy();
+  expect(chart.querySelectorAll('circle title')).toHaveLength(0);
+});
+
+it('shows the singular finding count when the selected range contains one finding', () => {
+  const { runs, variables } = getVariableSearchData();
+  const run = runs.find(item => item.id === 'baseline-2025');
+  const variable = variables.find(item => item.runId === run.id && item.identifier === 'SAMPLE_SHASTA_STORAGE');
+  render(<AnalysisResults
+    configuration={{ run, variable, dateRange: { startMonth: '2024-01', endMonth: '2024-12' } }}
+    selection={`${run.name} / ${variable.identifier}`}
+    sample
+  />);
+
+  expect(screen.getByRole('heading', { name: '1 finding requires review' })).toBeTruthy();
+  const findings = screen.getByRole('region', { name: 'Flagged findings' });
+  expect(within(findings).getByText('1 finding')).toBeTruthy();
+  expect(within(findings).getAllByRole('button', { name: /Inspect Finding/ })).toHaveLength(1);
+  const chart = screen.getByRole('img', { name: 'Flagged Monthly Periods' });
+  expect(Array.from(chart.querySelectorAll('circle title'), title => title.textContent))
+    .toEqual(['May 2024 flagged observation']);
 });
