@@ -78,6 +78,15 @@ def foreign_keys_enabled(connection):
     return connection.execute("PRAGMA foreign_keys;").fetchone()[0] == 1
 
 
+_RUN_SELECT = """
+    SELECT r.id, r.name, r.description, r.source_file_name, r.file_path,
+           r.imported_at, r.status, r.error_message, r.dss_version,
+           s.series_count, s.variable_count, s.start_date, s.end_date
+    FROM runs r
+    JOIN run_summary s ON s.run_id = r.id
+"""
+
+
 def list_runs(connection):
     """Every saved run, newest first, in the same camelCase shape as createRun().
 
@@ -100,16 +109,17 @@ def list_runs(connection):
     # Newest first: imported_at is ISO 8601 text, which sorts correctly as text.
     # id DESC breaks ties if two runs were imported in the same millisecond.
     rows = connection.execute(
-        """
-        SELECT r.id, r.name, r.description, r.source_file_name, r.file_path,
-               r.imported_at, r.status, r.error_message, r.dss_version,
-               s.series_count, s.variable_count, s.start_date, s.end_date
-        FROM runs r
-        JOIN run_summary s ON s.run_id = r.id
-        ORDER BY r.imported_at DESC, r.id DESC
-        """
+        _RUN_SELECT + " ORDER BY r.imported_at DESC, r.id DESC"
     ).fetchall()
     return [_run_row_to_dict(row) for row in rows]
+
+
+def get_run(connection, run_id):
+    """One saved run by its text id, or None when it no longer exists."""
+    row = connection.execute(
+        _RUN_SELECT + " WHERE r.id = ?", (run_id,)
+    ).fetchone()
+    return _run_row_to_dict(row) if row is not None else None
 
 
 def _run_row_to_dict(row):
