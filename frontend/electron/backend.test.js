@@ -24,6 +24,7 @@ it('correlates concurrent requests through a real Python process and restarts af
   expect(ping.ok).toBe(true);
   expect(catalog).toMatchObject({ ok: true, result: { runs: [], variables: [] } });
   expect((await backend.call('read_variable_values', { variableId: 1 })).error.code).toBe('variable_not_found');
+  expect((await backend.call('get_run', { runId: 'run-missing' })).error.code).toBe('run_not_found');
   backend.stop();
   expect((await backend.call('ping')).ok).toBe(true);
 });
