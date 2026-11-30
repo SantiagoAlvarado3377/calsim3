@@ -136,6 +136,18 @@ def list_runs(args, ctx):
     return database.list_runs(ctx.connection)
 
 
+@command("get_run")
+def get_run(args, ctx):
+    """One saved run with its database metadata, selected by text id."""
+    run_id = args.get("runId")
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise CommandError("invalid_args", "Choose a valid run.")
+    run = database.get_run(ctx.connection, run_id)
+    if run is None:
+        raise CommandError("run_not_found", "That run is no longer available.")
+    return run
+
+
 @command("list_variables")
 def list_variables(args, ctx):
     """Catalog metadata for Variable Search (SCRUM-213)."""
