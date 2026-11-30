@@ -22,13 +22,25 @@ two processes talk over the child process's stdin/stdout pipes, one JSON message
 
 ## Setup (Windows)
 
-Needs Python 3.10 or newer. From the **repo root**:
+Use **64-bit Python 3.12** for desktop DSS reads. The pinned `pydsstools` release
+does not provide a Windows wheel for Python 3.14. From the **repo root** in PowerShell:
 
-```
-py -3 -m pip install -r backend/requirements.txt
+```powershell
+py -3.12 -m venv .test-data.local/dss-venv
+$env:CALSIM_PYTHON = (Resolve-Path '.test-data.local/dss-venv/Scripts/python.exe').Path
+& $env:CALSIM_PYTHON -m pip install -r backend/requirements.txt
+Set-Location frontend
+npm run desktop:start
 ```
 
-The database service and its commands use only Python's standard library and run on Windows, Mac and Linux without pip packages. `pydsstools` is needed only for the `dss_catalog` and `dss_read_series` commands that Compare Runs uses for session DSS files in the desktop app; it reads DSS 7 on Windows x64 and Linux x86_64 and DSS 6 on Windows only, and has no Mac build (neither has `hecdss`). Without it those two commands return a `dss_library_unavailable` error that names the install step. Electron starts `py -3` on Windows or `python3` elsewhere; `CALSIM_PYTHON` can override the executable.
+Run the desktop launch command in the same PowerShell session, or set `CALSIM_PYTHON`
+again in a new one. Close any running desktop instance before relaunching.
+
+The database commands use Python's standard library. The desktop DSS reader
+uses `pydsstools` for DSS 7 on Windows x64 and Linux x86_64, and for DSS 6 on
+Windows x64. The reader reports skipped unreadable records and keeps readable
+monthly series available. Electron defaults to `py -3` on Windows and
+`python3` elsewhere when `CALSIM_PYTHON` is unset.
 
 ## Running the tests
 
@@ -41,6 +53,9 @@ py -3 -m unittest discover backend/tests -v
 (`python` or `python3` instead of `py -3` on other systems.) The tests create temporary folders
 and delete them afterwards; they never touch your real `.calsim-data.local/`. One test starts
 `service.py` as a real child process, the same way Electron does.
+
+Use `& $env:CALSIM_PYTHON -m unittest discover backend/tests -v` from the repo
+root to exercise the real DSS fixture with the configured reader.
 
 The schema has its own tests: `py -3 -m unittest db/test_schema.py -v`.
 

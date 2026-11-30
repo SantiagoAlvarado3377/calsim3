@@ -46,10 +46,12 @@ export function useComparisonCatalog(runs, enabled = true) {
     [records],
   );
   const errors = useMemo(() => records.filter(record => record.error), [records]);
+  const warnings = records.filter(record => record.reader?.skippedBlocks > 0);
 
   return {
     loading: enabled && !isCurrent && runs.length > 0,
     comparisonRuns,
     errors,
+    warnings,
   };
 }

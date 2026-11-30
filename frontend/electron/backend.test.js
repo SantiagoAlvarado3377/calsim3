@@ -14,8 +14,8 @@ function setup(resourceRoot = path.resolve(import.meta.dirname, '../..'), timeou
   services.push(backend);
   return backend;
 }
-afterEach(() => {
-  services.splice(0).forEach(service => service.stop());
+afterEach(async () => {
+  await Promise.all(services.splice(0).map(service => service.stop()));
   directories.splice(0).forEach(dir => rmSync(dir, { recursive: true, force: true }));
 });
 it('correlates concurrent requests through a real Python process and restarts after stop', async () => {

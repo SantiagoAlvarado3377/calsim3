@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 // Answers like backend/service.py: catalog entries and month-end points with null gaps.
-function fakePythonService({ offsetByPath = {}, errorsByPath = {} } = {}) {
+function fakePythonService({ offsetByPath = {}, errorsByPath = {}, skippedByPath = {} } = {}) {
   return vi.fn(async (command, { path, ...parts }) => {
     if (errorsByPath[path]) return { ok: false, error: errorsByPath[path] };
     if (command === 'dss_catalog') {
@@ -39,6 +39,7 @@ function fakePythonService({ offsetByPath = {}, errorsByPath = {} } = {}) {
         ok: true,
         result: {
           version: path.includes('dss6') ? 6 : 7,
+          skippedBlocks: skippedByPath[path],
           series: monthly.map(({ a, b, c, e, f, units, dataType, startMonth, endMonth }) => (
             { a, b, c, e, f, units, dataType, startMonth, endMonth })),
         },
@@ -51,7 +52,7 @@ function fakePythonService({ offsetByPath = {}, errorsByPath = {} } = {}) {
       const points = (series?.points ?? []).map(({ date, value }) => ({ date, value: value + offset }));
       // A missing observation inside the series arrives as null.
       if (points.length > 2) points[1] = { ...points[1], value: null };
-      return { ok: true, result: { points } };
+      return { ok: true, result: { points, skippedBlocks: skippedByPath[path] } };
     }
     return { ok: false, error: { code: 'unknown_command', message: 'That operation is unavailable.' } };
   });
@@ -70,7 +71,8 @@ function run(id, name, fileName) {
 }
 
 it('compares a DSS 6 and a DSS 7 session file through the Python service', async () => {
-  const call = fakePythonService({ offsetByPath: { 'C:\\runs\\alternative_dss6.dss': 1 } });
+  const alternativePath = 'C:\\runs\\alternative_dss6.dss';
+  const call = fakePythonService({ offsetByPath: { [alternativePath]: 1 }, skippedByPath: { [alternativePath]: 1 } });
   window.calsim = { call, pathForFile: vi.fn(file => `C:\\runs\\${file.name}`) };
   renderSession([
     run('baseline', 'Baseline', 'baseline_dss7.dss'),
@@ -78,12 +80,14 @@ it('compares a DSS 6 and a DSS 7 session file through the Python service', async
   ]);
 
   await screen.findByRole('option', { name: /\/CALSIM\/S_SHSTA\/STORAGE\/\// });
+  expect(screen.getByText(/DCR2023 alternative: 1 unreadable DSS record was skipped/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Variable'), {
     target: { value: JSON.stringify([storage.a, storage.b, storage.c, storage.e, storage.f].map(p => p.toUpperCase())) },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Apply Comparison' }));
 
   expect(await screen.findByRole('img', { name: /Baseline and DCR2023 alternative comparison chart/ })).toBeTruthy();
+  expect(screen.getByText(/Some DSS records in the selected series could not be read/)).toBeTruthy();
   const summary = within(screen.getByRole('complementary', { name: 'Applied comparison summary' }));
   expect(summary.getByText('Average difference').nextElementSibling.textContent).toMatch(/^\+1(\.0+)? TAF$/);
   // The null month is excluded, every other reference month pairs up.

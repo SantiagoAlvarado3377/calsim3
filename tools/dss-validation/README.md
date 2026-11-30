@@ -7,10 +7,10 @@ the importer. It is read-only, standalone (no repo imports), and writes only a J
 
 1. Work on **copies** of the files, not the originals (the script also verifies each file's
    SHA-256 is unchanged after reading).
-2. Install Python 3.9–3.13 (64-bit), then in PowerShell:
+2. Install Python 3.12 (64-bit), then in PowerShell:
 
    ```powershell
-   py -3 -m venv dss-venv
+   py -3.12 -m venv dss-venv
    .\dss-venv\Scripts\Activate.ps1
    python -m pip install pydsstools==3.1.0
    ```

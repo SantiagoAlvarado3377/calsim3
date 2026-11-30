@@ -69,7 +69,7 @@ export function createDssComparisonProvider(runs) {
 
       const series = run.comparisonSeriesById?.[variableId];
       if (!series) return { status: 'variable-not-found' };
-      const points = await readSessionDssSeries(run, series);
+      const { points, skippedBlocks } = await readSessionDssSeries(run, series);
       return {
         status: 'ok',
         series: {
@@ -79,6 +79,7 @@ export function createDssComparisonProvider(runs) {
           endMonth: series.endMonth,
           units: series.units,
           frequency: 'monthly',
+          skippedBlocks,
           observations: points.map(({ date, value }) => ({
             month: date.slice(0, 7),
             value,

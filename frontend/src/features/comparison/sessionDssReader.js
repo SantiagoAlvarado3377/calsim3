@@ -58,7 +58,7 @@ async function callDesktopReader(command, args) {
 /**
  * Catalog of a session run's DSS file.
  *
- * @returns {Promise<{ reader: 'python' | 'browser', dssPath?: string, catalog: Array<object> }>}
+ * @returns {Promise<{ reader: 'python' | 'browser', dssPath?: string, catalog: Array<object>, skippedBlocks?: number }>}
  *   catalog entries have the readDssCatalog shape ({a,b,c,e,f,units,dataType,startMonth,endMonth})
  * @throws {DesktopDssError} desktop reader failures; DssFormatError from the browser reader
  */
@@ -69,13 +69,13 @@ export async function readSessionDssCatalog(run) {
     if (!Array.isArray(result?.series)) {
       throw new DesktopDssError('dss_read_failed', 'This DSS file could not be read.');
     }
-    return { reader: 'python', dssPath, catalog: result.series };
+    return { reader: 'python', dssPath, catalog: result.series, skippedBlocks: result.skippedBlocks ?? 0 };
   }
   return { reader: 'browser', catalog: await readDssCatalog(run.file) };
 }
 
 /**
- * Observations of one series, in date order: [{ date: 'YYYY-MM-DD', value: number | null }].
+ * Returns date-ordered points and the number of unreadable DSS blocks.
  * The desktop reader keeps missing months as null; the browser reader leaves them out.
  * Either way the comparison service treats the month as missing.
  */
@@ -85,8 +85,8 @@ export async function readSessionDssSeries(run, { a, b, c, e, f }) {
     if (!Array.isArray(result?.points)) {
       throw new DesktopDssError('dss_read_failed', 'This DSS file could not be read.');
     }
-    return result.points;
+    return { points: result.points, skippedBlocks: result.skippedBlocks ?? 0 };
   }
   if (!run?.file) throw new Error(`The DSS file for ${run?.name} is unavailable.`);
-  return readDssSeries(run.file, { a, b, c, e, f });
+  return { points: await readDssSeries(run.file, { a, b, c, e, f }), skippedBlocks: 0 };
 }

@@ -46,6 +46,8 @@ def header_version(path):
         raise DssReadError("file_not_found", "The selected DSS file could not be opened. Choose the file again.")
     if head[:4] != b"ZDSS":
         return None
+    if len(head) < 17:
+        raise DssReadError("corrupt", "The DSS file header is incomplete. Export the file again and retry.")
     return {ord("6"): 6, ord("7"): 7}.get(head[16], 0)
 
 
@@ -55,7 +57,10 @@ def _open(path, version):
         from pydsstools.heclib.dss import HecDss
     except Exception as error:  # noqa: BLE001 - any import failure means no usable library
         if sys.platform == "win32":
-            hint = f"Install it with: py -3 -m pip install pydsstools=={PYDSSTOOLS_VERSION}"
+            hint = (
+                f"Install it with: py -3.12 -m pip install pydsstools=={PYDSSTOOLS_VERSION}. "
+                "Set CALSIM_PYTHON to that Python 3.12 executable before launching the app."
+            )
         else:
             hint = (
                 f"pydsstools {PYDSSTOOLS_VERSION} only ships for Windows x64 and Linux x86_64 "
@@ -163,30 +168,47 @@ def read_catalog(path, monthly_only=True):
     Each series' D-part blocks are merged. pydsstools pads every block to its full
     D-part window with missing values, so coverage is the first and last block
     observation that has a value, not the block bounds. Series with no values are left out.
-    Returns {"version": 6|7, "series": [...]}.
+    Unreadable blocks encountered while finding coverage are counted and skipped.
     """
     dss, version = open_dss(path)
     try:
         series = []
+        skipped_blocks = 0
+        first_error = None
         for (a, b, c, e, f), blocks in _series_blocks(dss, monthly_only).items():
             cache = {}
 
-            def block(name):
-                if name not in cache:
-                    cache[name] = _read_block(dss, name)
-                return cache[name]
+            def populated_blocks(names):
+                nonlocal skipped_blocks, first_error
+                for name in names:
+                    if name not in cache:
+                        try:
+                            units, data_type, rows = _read_block(dss, name)
+                            cache[name] = units, data_type, _present_dates(rows)
+                        except DssReadError as error:
+                            skipped_blocks += 1
+                            first_error = first_error or error
+                            cache[name] = None
+                    result = cache[name]
+                    if result is not None and result[2]:
+                        yield result
 
-            units, data_type, _rows = block(blocks[0])
-            start = next((dates[0] for dates in (_present_dates(block(n)[2]) for n in blocks) if dates), None)
-            if start is None:
+            first = next(populated_blocks(blocks), None)
+            if first is None:
                 continue
-            end = next(dates[-1] for dates in (_present_dates(block(n)[2]) for n in reversed(blocks)) if dates)
+            units, data_type, first_dates = first
+            _, _, last_dates = next(populated_blocks(reversed(blocks)))
             series.append({
                 "a": a, "b": b, "c": c, "e": e, "f": f,
                 "units": units, "dataType": data_type,
-                "startMonth": start[:7], "endMonth": end[:7],
+                "startMonth": first_dates[0][:7], "endMonth": last_dates[-1][:7],
             })
-        return {"version": version, "series": series}
+        if not series and first_error:
+            raise first_error
+        result = {"version": version, "series": series}
+        if skipped_blocks:
+            result["skippedBlocks"] = skipped_blocks
+        return result
     finally:
         dss.close()
 
@@ -204,9 +226,22 @@ def read_series(path, a, b, c, e, f):
         blocks = next((names for key, names in _series_blocks(dss, False).items()
                        if tuple(part.upper() for part in key) == wanted), [])
         points = []
+        skipped_blocks = 0
+        first_error = None
         for pathname in blocks:
-            points.extend({"date": date, "value": value} for date, value in _read_block(dss, pathname)[2])
+            try:
+                rows = _read_block(dss, pathname)[2]
+            except DssReadError as error:
+                skipped_blocks += 1
+                first_error = first_error or error
+                continue
+            points.extend({"date": date, "value": value} for date, value in rows)
         present = [index for index, point in enumerate(points) if point["value"] is not None]
-        return {"points": points[present[0]:present[-1] + 1] if present else []}
+        if not present and first_error:
+            raise first_error
+        result = {"points": points[present[0]:present[-1] + 1] if present else []}
+        if skipped_blocks:
+            result["skippedBlocks"] = skipped_blocks
+        return result
     finally:
         dss.close()

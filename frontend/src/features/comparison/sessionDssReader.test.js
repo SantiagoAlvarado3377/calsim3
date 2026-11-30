@@ -64,17 +64,17 @@ describe('session DSS reader selection', () => {
     const points = [{ date: '1921-10-31', value: 1 }, { date: '1921-11-30', value: null }];
     const bridge = installBridge(async command => ({
       ok: true,
-      result: command === 'dss_catalog' ? { version: 6, series } : { points },
+      result: command === 'dss_catalog' ? { version: 6, series, skippedBlocks: 2 } : { points, skippedBlocks: 1 },
     }));
     const run = sessionRun('dcr2023.dss');
 
     const catalog = await readSessionDssCatalog(run);
-    expect(catalog).toEqual({ reader: 'python', dssPath: '/runs/dcr2023.dss', catalog: series });
+    expect(catalog).toEqual({ reader: 'python', dssPath: '/runs/dcr2023.dss', catalog: series, skippedBlocks: 2 });
     expect(bridge.pathForFile).toHaveBeenCalledWith(run.file);
     expect(bridge.call).toHaveBeenCalledWith('dss_catalog', { path: '/runs/dcr2023.dss' });
 
     const read = await readSessionDssSeries({ ...run, dssReader: 'python', dssPath: catalog.dssPath }, parts);
-    expect(read).toEqual(points);
+    expect(read).toEqual({ points, skippedBlocks: 1 });
     expect(bridge.call).toHaveBeenLastCalledWith('dss_read_series', { path: '/runs/dcr2023.dss', ...parts });
     expect(readDssCatalog).not.toHaveBeenCalled();
     expect(readDssSeries).not.toHaveBeenCalled();
@@ -109,7 +109,7 @@ describe('session DSS reader selection', () => {
 
   it('reads browser-catalogued series with the JavaScript reader', async () => {
     const run = sessionRun();
-    const points = await readSessionDssSeries({ ...run, dssReader: 'browser' }, parts);
+    const { points } = await readSessionDssSeries({ ...run, dssReader: 'browser' }, parts);
     expect(readDssSeries).toHaveBeenCalledWith(run.file, parts);
     expect(Array.isArray(points)).toBe(true);
   });

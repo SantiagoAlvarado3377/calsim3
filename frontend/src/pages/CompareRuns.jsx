@@ -294,6 +294,11 @@ function CompareRuns({
           {catalogErrors.map(({ runName, message }) => (
             <p key={runName}>{runName}: {message}</p>
           ))}
+          {sessionCatalog.warnings.map(({ run, reader }) => (
+            <p key={run.id}>
+              {run.name}: {reader.skippedBlocks} unreadable DSS {reader.skippedBlocks === 1 ? 'record was' : 'records were'} skipped while loading monthly series.
+            </p>
+          ))}
           {comparisonRuns.length >= 2 &&
             view.messages.map(message => <p key={message}>{message}</p>)}
         </div>

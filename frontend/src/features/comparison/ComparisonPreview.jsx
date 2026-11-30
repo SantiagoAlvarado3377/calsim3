@@ -311,6 +311,11 @@ export function ComparisonPreview({
             </div>
             <p className="comparison-applied-variable">Monthly comparison</p>
           </div>
+          {result.skippedDssBlocks > 0 && (
+            <p className="comparison-source-notice">
+              Some DSS records in the selected series could not be read. The chart and metrics use the readable paired months.
+            </p>
+          )}
           <ResultChart
             result={result}
             baselineName={baselineName}

@@ -24,6 +24,7 @@ function createBackend({ resourceRoot, dataDir, log = () => {}, timeout = 30000,
   let child;
   let sequence = 0;
   const pending = new Map();
+  const processClosures = new Set();
   function failAll(message) {
     for (const { resolve, timer } of pending.values()) {
       clearTimeout(timer);
@@ -36,6 +37,9 @@ function createBackend({ resourceRoot, dataDir, log = () => {}, timeout = 30000,
     const processChild = spawn(python.command, [...python.args, '-u', path.join(resourceRoot, 'backend/service.py'), '--data-dir', dataDir], {
       windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
     });
+    const closed = new Promise(resolve => processChild.once('close', resolve));
+    processClosures.add(closed);
+    closed.then(() => processClosures.delete(closed));
     child = processChild;
     const lines = createInterface({ input: processChild.stdout });
     lines.on('line', line => {
@@ -95,11 +99,13 @@ function createBackend({ resourceRoot, dataDir, log = () => {}, timeout = 30000,
     const closing = child;
     child = undefined;
     failAll('The database service is closing.');
-    if (!closing) return;
-    closing.stdin.end();
-    const timer = setTimeout(() => closing.kill(), 1000);
-    timer.unref();
-    closing.once('exit', () => clearTimeout(timer));
+    if (closing) {
+      closing.stdin.end();
+      const timer = setTimeout(() => closing.kill(), 1000);
+      timer.unref();
+      closing.once('close', () => clearTimeout(timer));
+    }
+    return Promise.all(processClosures);
   }
   return { call, stop };
 }

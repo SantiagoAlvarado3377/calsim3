@@ -1,5 +1,5 @@
 # CalSim 3 Python service dependencies (SCRUM-218).
-# Install from the repo root:   py -3 -m pip install -r backend/requirements.txt
+# For Windows desktop DSS reads, use 64-bit Python 3.12. See backend/README.md.
 #
 # hecdss: HEC's official Python package for reading HEC-DSS files (the team's
 # default choice). The DSS fixture generator (make_fixtures.py) uses it; the service's

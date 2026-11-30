@@ -68,7 +68,10 @@ class FakeDss:
 
     def read_ts(self, pathname, value_precision=None):
         assert value_precision == "double"
-        return self.blocks[pathname]
+        block = self.blocks[pathname]
+        if isinstance(block, Exception):
+            raise block
+        return block
 
     def close(self):
         self.closed = True
@@ -149,6 +152,21 @@ class ReaderTests(unittest.TestCase):
     def test_unknown_series_has_no_points(self):
         self.assertEqual(dss_reader.read_series(self.path, "A", "B", "C", "1MON", "F"), {"points": []})
 
+    def test_unreadable_blocks_do_not_hide_readable_series_or_observations(self):
+        self.fake.blocks = {
+            **BLOCKS,
+            "/CALSIM/S_SHSTA/STORAGE/01JAN1940/1MON/L2020A/": OSError("unreadable block"),
+            "/A/BAD/C/01JAN1920/1MON/F/": OSError("unreadable series"),
+        }
+        catalog = dss_reader.read_catalog(self.path)
+        self.assertEqual(catalog["skippedBlocks"], 2)
+        self.assertEqual([(s["b"], s["endMonth"]) for s in catalog["series"]], [("S_SHSTA", "1930-02")])
+        result = dss_reader.read_series(self.path, "CALSIM", "S_SHSTA", "STORAGE", "1MON", "L2020A")
+        self.assertEqual(result["skippedBlocks"], 1)
+        self.assertEqual(result["points"][-1], {"date": "1930-02-28", "value": 20.0})
+        with self.assertRaises(dss_reader.DssReadError):
+            dss_reader.read_series(self.path, "A", "BAD", "C", "1MON", "F")
+
 
 class OpenErrorTests(unittest.TestCase):
     def setUp(self):
@@ -218,9 +236,10 @@ class ServiceCommandTests(ServiceTestCase):
         json.dumps(series, allow_nan=False)
 
     def test_reader_errors_keep_their_code_and_message(self):
-        reply = self.call("dss_catalog", {"path": write_dss(self.data_dir, b"6", "six.dss")})
-        if sys.platform == "win32":
-            self.skipTest("DSS 6 is readable on Windows")
+        # A synthetic header is sufficient for the platform rejection. Never
+        # send this truncated fixture to the native DSS library.
+        with mock.patch.object(dss_reader.sys, "platform", "linux"):
+            reply = self.call("dss_catalog", {"path": write_dss(self.data_dir, b"6", "six.dss")})
         self.assertEqual(reply["error"]["code"], "dss6_unsupported_platform")
         self.assertIn("Windows", reply["error"]["message"])
 
