@@ -20,11 +20,13 @@ const dssReference = JSON.parse(readFileSync(
 ));
 
 function renderComparison(props = {}) {
+  const { initialDataSource = 'session', ...componentProps } = props;
   render(
     <CompareRuns
       runs={props.runs ?? mockSimulationRuns}
       compare={props.compare ?? compareFixtureMonthlyRuns}
-      {...props}
+      initialDataSource={initialDataSource}
+      {...componentProps}
     />,
   );
 }
@@ -310,6 +312,10 @@ it('compares imported DSS monthly values using the Variable Search pathname', as
     </ActiveRunContext.Provider>,
   );
 
+  expect(screen.getByLabelText('Comparison data source').value).toBe('database');
+  fireEvent.change(screen.getByLabelText('Comparison data source'), {
+    target: { value: 'session' },
+  });
   await screen.findByRole('option', {
     name: /\/CALSIM\/S_SHSTA\/STORAGE\/\//,
   });
@@ -370,7 +376,7 @@ it('invalidates applied DSS results when an imported file is replaced', async ()
       activeRunId: runs[0].id,
       onActiveRunChange: vi.fn(),
     }}>
-      <CompareRuns analysisSelection={selection} />
+      <CompareRuns analysisSelection={selection} initialDataSource="session" />
     </ActiveRunContext.Provider>
   );
   const rendered = render(renderRuns([baselineRun, alternativeRun], analysisSelection));

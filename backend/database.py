@@ -158,6 +158,7 @@ def variable_catalog(connection):
         prefix, separator, location = identifier.partition("_")
         variables.append({
             "id": row["id"], "runId": row["run_id"], "runName": row["run_name"],
+            "pathname": row["pathname"],
             "identifier": identifier, "description": row["description"],
             "location": location if separator else "",
             "componentType": row["part_c"] or "",

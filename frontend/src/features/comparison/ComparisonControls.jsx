@@ -13,6 +13,7 @@ export function RunSelect({
   runs,
   excludedRunId,
   disabled = false,
+  loadingLabel = 'Loading runs…',
   onChange,
 }) {
   const availableRuns = runs.filter(run => run.id !== excludedRunId);
@@ -28,7 +29,7 @@ export function RunSelect({
           onChange={event => onChange(event.target.value)}
         >
           <option value="">
-            {disabled ? 'Loading DSS catalogs…' : 'Choose a run'}
+            {disabled ? loadingLabel : 'Choose a run'}
           </option>
           {availableRuns.map(run => (
             <option key={run.id} value={run.id}>{run.name}</option>
@@ -141,6 +142,7 @@ export function ComparisonControls({
   onStartChange,
   onEndChange,
   loading = false,
+  loadingLabel,
 }) {
   return (
     <div className="comparison-controls">
@@ -151,6 +153,7 @@ export function ComparisonControls({
         runs={runs}
         excludedRunId={alternativeRunId}
         disabled={loading}
+        loadingLabel={loadingLabel}
         onChange={onBaselineChange}
       />
       <RunSelect
@@ -160,6 +163,7 @@ export function ComparisonControls({
         runs={runs}
         excludedRunId={baselineRunId}
         disabled={loading}
+        loadingLabel={loadingLabel}
         onChange={onAlternativeChange}
       />
       <VariableSelect

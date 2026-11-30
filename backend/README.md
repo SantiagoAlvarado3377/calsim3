@@ -102,9 +102,11 @@ but don't rely on it.)
 
 `list_variables` takes no arguments and returns `{ runs, variables, waterYearTypes: {} }`.
 Only `ready` runs are included. Variables carry the numeric series `id`, string `runId`,
-`runName`, `identifier` (B part), `description`, `units`, `location` (B suffix after `_`),
+`runName`, `pathname` (the canonical DSS pathname without the D-part), `identifier` (B part),
+`description`, `units`, `location` (B suffix after `_`),
 `componentType` (C part), `nodeCategory` (B prefix classification), `interval` (E part),
-`startMonth`, `endMonth`, and `source: "database"`. Unknown metadata stays empty; no sample
+`startMonth`, `endMonth`, and `source: "database"`. The pathname retains the A, B, C, E and F
+parts needed to identify the same series across runs. Unknown metadata stays empty; no sample
 records or time-series values are generated. Water-year classifications are unavailable in
 this catalog and the control is disabled. Search, filters, sorting and paging operate on
 this returned snapshot. An existing database is upgraded with an empty `series.description`

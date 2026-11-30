@@ -14,23 +14,47 @@ import {
   createDssComparisonProvider,
   formatComparisonSeriesLabel,
 } from '../features/comparison/dssComparisonProvider.js';
+import {
+  comparisonSeriesIdFromPathname,
+  createDatabaseComparisonProvider,
+  createDatabaseComparisonRuns,
+} from '../features/comparison/databaseComparisonProvider.js';
 import { useComparisonCatalog } from '../features/comparison/useComparisonCatalog.js';
+import { useDatabaseCatalog } from '../features/variableSearch/useDatabaseCatalog.js';
 import { DssFormatError } from '../features/variableSearch/dss/readDssCatalog.js';
 import './CompareRuns.css';
 import AnalysisInput from '../components/AnalysisInput.jsx';
 
 const idleRequest = { status: 'idle', result: null, error: null };
 
-function CompareRuns({ runs: suppliedRuns, compare, analysisSelection }) {
+function CompareRuns({
+  runs: suppliedRuns,
+  compare,
+  analysisSelection,
+  initialDataSource = 'database',
+}) {
+  const [dataSource, setDataSource] = useState(initialDataSource);
   const { runs: importedRuns } = useContext(ActiveRunContext);
   const sourceRuns = suppliedRuns ?? importedRuns;
-  const usesDssProvider = typeof compare !== 'function';
-  const catalog = useComparisonCatalog(sourceRuns, usesDssProvider);
-  const comparisonRuns = usesDssProvider ? catalog.comparisonRuns : sourceRuns;
+  const databaseCatalog = useDatabaseCatalog();
+  const usesDssProvider = dataSource === 'session' && typeof compare !== 'function';
+  const sessionCatalog = useComparisonCatalog(sourceRuns, usesDssProvider);
+  const databaseRuns = useMemo(
+    () => createDatabaseComparisonRuns(databaseCatalog.data),
+    [databaseCatalog.data],
+  );
+  const comparisonRuns = dataSource === 'database'
+    ? databaseRuns
+    : (usesDssProvider ? sessionCatalog.comparisonRuns : sourceRuns);
+  const catalogLoading = dataSource === 'database'
+    ? databaseCatalog.status === 'loading'
+    : sessionCatalog.loading;
   const preferredRunId = analysisSelection?.run?.id;
-  const preferredVariableId = analysisSelection?.variable?.dssPath
-    ? comparisonSeriesId(analysisSelection.variable.dssPath)
-    : null;
+  const selectedPath = analysisSelection?.variable?.pathname ??
+    analysisSelection?.variable?.dssPath;
+  const preferredVariableId = typeof selectedPath === 'string'
+    ? comparisonSeriesIdFromPathname(selectedPath)
+    : (selectedPath ? comparisonSeriesId(selectedPath) : null);
   const preferredSelection = useMemo(() => ({
     baselineRunId: preferredRunId,
     variableId: preferredVariableId,
@@ -39,7 +63,14 @@ function CompareRuns({ runs: suppliedRuns, compare, analysisSelection }) {
     () => createDssComparisonProvider(comparisonRuns),
     [comparisonRuns],
   );
-  const compareRuns = compare ?? (request => compareMonthlyRuns(request, dssProvider));
+  const databaseProvider = useMemo(
+    () => createDatabaseComparisonProvider(comparisonRuns),
+    [comparisonRuns],
+  );
+  const compareRuns = compare ?? (request => compareMonthlyRuns(
+    request,
+    dataSource === 'database' ? databaseProvider : dssProvider,
+  ));
   const [state, dispatch] = useReducer(
     (currentState, action) => transitionComparison(
       currentState,
@@ -113,6 +144,12 @@ function CompareRuns({ runs: suppliedRuns, compare, analysisSelection }) {
     setDateExpanded(false);
   };
 
+  const selectDataSource = event => {
+    invalidateComparison();
+    setDataSource(event.target.value);
+    setDateExpanded(false);
+  };
+
   const handleApplyComparison = async () => {
     if (!view.isValid || currentRequestState.status === 'loading') return;
 
@@ -161,7 +198,7 @@ function CompareRuns({ runs: suppliedRuns, compare, analysisSelection }) {
         }
       : variableId
   ));
-  const catalogErrors = catalog.errors.map(({ run, error }) => ({
+  const catalogErrors = sessionCatalog.errors.map(({ run, error }) => ({
     runName: run.name,
     message: error instanceof DssFormatError
       ? error.message
@@ -180,6 +217,17 @@ function CompareRuns({ runs: suppliedRuns, compare, analysisSelection }) {
             preselected when another imported run contains the same DSS pathname.
           </p>
         )}
+        <div className="comparison-source-select">
+          <label htmlFor="comparison-data-source">Comparison data source</label>
+          <select
+            id="comparison-data-source"
+            value={dataSource}
+            onChange={selectDataSource}
+          >
+            <option value="database">Saved database</option>
+            <option value="session">Session DSS files</option>
+          </select>
+        </div>
         <ComparisonControls
           runs={comparisonRuns}
           baselineRunId={state.baselineRunId}
@@ -189,7 +237,10 @@ function CompareRuns({ runs: suppliedRuns, compare, analysisSelection }) {
           range={state.dateRange}
           overlap={view.overlap}
           dateExpanded={dateExpanded}
-          loading={catalog.loading}
+          loading={catalogLoading}
+          loadingLabel={dataSource === 'database'
+            ? 'Loading saved runs…'
+            : 'Loading DSS catalogs…'}
           onBaselineChange={runId => selectRun('baseline', runId)}
           onAlternativeChange={runId => selectRun('alternative', runId)}
           onVariableChange={selectVariable}
@@ -199,17 +250,41 @@ function CompareRuns({ runs: suppliedRuns, compare, analysisSelection }) {
         />
 
         <div className="comparison-feedback" aria-live="polite">
-          {catalog.loading && <p role="status">Reading imported DSS catalogs…</p>}
-          {!catalog.loading && sourceRuns.length === 0 && (
+          {catalogLoading && (
+            <p role="status">{dataSource === 'database'
+              ? 'Loading saved runs and variables…'
+              : 'Reading imported DSS catalogs…'}</p>
+          )}
+          {dataSource === 'database' && databaseCatalog.status === 'error' && (
+            <p role="alert">
+              {databaseCatalog.error?.message ?? 'Saved comparison data could not be loaded.'}{' '}
+              <button type="button" onClick={databaseCatalog.retry}>Retry</button>
+            </p>
+          )}
+          {dataSource === 'database' &&
+            databaseCatalog.status === 'ready' &&
+            comparisonRuns.length === 0 && (
+              <p>No saved simulation runs are ready to compare.</p>
+          )}
+          {dataSource === 'database' &&
+            databaseCatalog.status === 'ready' &&
+            comparisonRuns.length === 1 && (
+              <p>At least two saved simulation runs are required for comparison.</p>
+          )}
+          {dataSource === 'session' && !catalogLoading && sourceRuns.length === 0 && (
             <p>Import two DSS runs to compare their monthly series.</p>
           )}
-          {!catalog.loading && sourceRuns.length > 0 && comparisonRuns.length < 2 && (
-            <p>Two readable DSS files are required for comparison.</p>
+          {dataSource === 'session' &&
+            !catalogLoading &&
+            sourceRuns.length > 0 &&
+            comparisonRuns.length < 2 && (
+              <p>Two readable DSS files are required for comparison.</p>
           )}
           {catalogErrors.map(({ runName, message }) => (
             <p key={runName}>{runName}: {message}</p>
           ))}
-          {view.messages.map(message => <p key={message}>{message}</p>)}
+          {comparisonRuns.length >= 2 &&
+            view.messages.map(message => <p key={message}>{message}</p>)}
         </div>
 
         <div className="comparison-actions">
