@@ -152,6 +152,28 @@ At startup the service logs `DSS reader ready` or `DSS reader unavailable: ...` 
 Electron permits only allow-listed commands from its own main frame. Requests have a
 30-second timeout; a stopped/stalled service is restarted on retry. Quitting closes stdin.
 
+## Calling the backend from React (SCRUM-222)
+
+Pages and hooks use `frontend/src/services/backend.js`, never `window.calsim` directly:
+
+```js
+import { callBackend, BackendError, getFilePath, isBackendAvailable } from '../services/backend.js';
+
+const runs = await callBackend('list_runs');                         // the reply's result
+const catalog = await callBackend('read_catalog', { path: getFilePath(file) });
+```
+
+- `callBackend(command, args)` returns `result`, or throws `BackendError` with `.code` and a
+  user-safe `.message` (the same codes as the tables above).
+- `isBackendAvailable()` is `false` in the browser (`npm run dev`) and in tests. Then
+  `callBackend` throws `backend_unavailable`; pages should fall back instead of failing.
+- `getFilePath(file)` returns the real disk path of a picked or dropped `File`, or `null` in
+  the browser. Electron 32+ removed `File.path`, so this is the only way to get it.
+
+The preload (`frontend/electron/preload.cjs`) exposes only `window.calsim.call` and
+`window.calsim.getPathForFile`. Never expose `ipcRenderer`.
+
+
 ## Adding a command
 
 1. In `service.py`, write a function and register it with one line:
