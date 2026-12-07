@@ -1,7 +1,140 @@
-# calsim3
-CSC 190/191 Senior Project – CalSim 3 data analysis and visualization application
+# CalSim 3 Copilot
 
-## Desktop development on Windows
+**A desktop app for exploring and comparing CalSim 3 simulation results.**
+
+CSC 190/191 Senior Project at Sacramento State · Team NULL
+
+| | |
+|---|---|
+| **Client** | MBK Engineers |
+| **Product Owner** | Shankar Parvathinathan |
+| **Instructor & Lab Advisor** | Prof. Kenneth Elliott |
+| **Course** | CSC 190 Senior Project, Fall 2026 · CSC 191, Spring 2027 |
+
+![CalSim 3 Copilot Dashboard](docs/images/dashboard.png)
+
+## Contents
+
+- [Synopsis](#synopsis)
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Architecture](#architecture)
+- [Database (ERD)](#database-erd)
+- [Built with](#built-with)
+- [Developer instructions](#developer-instructions)
+- [Testing](#testing)
+- [Deployment](#deployment)
+- [Timeline](#timeline)
+- [Team](#team)
+- [Acknowledgments](#acknowledgments)
+- [License](#license)
+
+## Synopsis
+
+CalSim 3 is a water resources planning model jointly developed by the California Department of Water Resources and the U.S. Bureau of Reclamation to simulate operations of the State Water Project and the Central Valley Project. Our client, MBK Engineers, is a consulting engineering firm in Sacramento that has served water resources clients for over 50 years.
+
+CalSim 3 simulations produce many time series for reservoirs, rivers, diversions, and deliveries, stored in HEC-DSS files. Engineers currently need specialized tools and manual work to find the right variables, make plots, compare scenarios, and investigate unusual results.
+
+CalSim 3 Copilot is a Windows desktop app that puts this work in one place. Engineers import completed runs from HEC-DSS files, then search variables, chart results, and compare two runs. Files are read on the engineer's own computer, so nothing is uploaded.
+
+## Features
+
+| Page | What it does |
+|---|---|
+| **Dashboard** | Overview of imported runs, time series, and variables, with quick actions. |
+| **Import Data** | Drag and drop an HEC-DSS file and name the run. Each run stays linked to its source file. Imported runs are kept for the current session. |
+| **Simulation Runs** | Search, filter by status, and sort saved runs. |
+| **Variable and Location Search** | Find saved variables by identifier, description, or location, filter the results, and graph the selected variable. |
+| **Data Explorer** | Pick a run, variable, and date range and see the variable name and units. *Chart in progress.* |
+| **Compare Runs** | Chart a baseline run and an alternative run together and see the average and maximum difference. |
+| **Anomaly Detection** | Machine-learning-assisted workflow that flags unusual monthly values for engineer review. *Prototype; detection engine in progress.* |
+
+## Screenshots
+
+**Import Data:** add a completed CalSim 3 run from an HEC-DSS file.
+
+![Import Data page](docs/images/import-data.png)
+
+**Variable and Location Search:** find saved variables and filter the results.
+
+![Variable and Location Search page](docs/images/variable-search.png)
+
+## Architecture
+
+CalSim 3 Copilot runs entirely on the engineer's computer. There is no web server. The React pages talk to a Python data service through Electron, one JSON message per line.
+
+```mermaid
+flowchart LR
+    UI["React + Vite pages"] --> Bridge["window.calsim<br/>(preload script)"]
+    Bridge --> Main["Electron main process"]
+    Main -- "JSON request (stdin)" --> Py["Python data service<br/>backend/service.py"]
+    Py -- "JSON reply (stdout)" --> Main
+    Py --> DB[("SQLite<br/>calsim.db")]
+    Py --> DSS["pydsstools<br/>reads HEC-DSS files"]
+```
+
+| Folder | What it holds |
+|---|---|
+| `frontend/src/pages/` | One file per page (`DataExplorer.jsx`, `VariableSearch.jsx`, ...) with its CSS file next to it |
+| `frontend/src/components/` | Shared UI pieces (`PageHeader.jsx`, `ActiveRunContext.js`) |
+| `frontend/src/features/<feature>/` | Logic and sub-components for one feature (`variableSearch`, `comparison`, `importData`, `anomalyDetection`) |
+| `frontend/src/data/` | Data models (`runModel.js`) |
+| `frontend/electron/` | Electron main process and preload |
+| `backend/` | Python data service ([backend/README.md](backend/README.md)) |
+| `db/` | SQLite schema and its tests ([db/README.md](db/README.md)) |
+
+## Database (ERD)
+
+The SQLite database is defined in [`db/schema.sql`](db/schema.sql). A **run** is one imported CalSim 3 simulation. A **series** is one DSS record in that run. **series_values** holds the saved monthly values for a series. Deleting a run deletes its series and values.
+
+```mermaid
+erDiagram
+    direction LR
+    runs ||--o{ series : "has"
+    series ||--o{ series_values : "has"
+    runs {
+        TEXT id PK "e.g. run-1794297600000"
+        TEXT name "unique, not case-sensitive"
+        TEXT description
+        TEXT source_file_name
+        TEXT file_path
+        TEXT imported_at
+        TEXT status "processing, ready, or failed"
+        TEXT error_message
+        INTEGER dss_version "6 or 7"
+    }
+    series {
+        INTEGER id PK
+        TEXT run_id FK
+        TEXT pathname "/A/B/C//E/F/"
+        TEXT part_a
+        TEXT part_b "variable or location"
+        TEXT part_c "category"
+        TEXT part_e "interval"
+        TEXT part_f
+        TEXT units
+        TEXT data_type
+        TEXT description
+        TEXT start_date
+        TEXT end_date
+        INTEGER value_count
+    }
+    series_values {
+        INTEGER series_id PK, FK
+        TEXT date PK
+        REAL value
+    }
+```
+
+The `run_summary` view adds up each run's series count, variable count, and date range from `series`.
+
+## Built with
+
+React 19 · Vite · JavaScript · Electron · Python · SQLite · pydsstools · Vitest · React Testing Library · Python unittest · GitHub · Jira · Figma
+
+## Developer instructions
+
+### Desktop development on Windows
 
 Install Node.js 22.12 or newer with npm and Python 3.10 or newer (`py -3` on Windows, `python3` on Mac/Linux). From `frontend`, install the locked dependencies and start Electron:
 
@@ -21,7 +154,40 @@ persist session imports. Browser-only development shows a desktop-access message
 For isolated desktop QA, set `CALSIM_DATA_DIR` to a separate data folder before launching.
 Set `CALSIM_PYTHON` to an interpreter executable if Python is not on PATH.
 
-## Build the portable Windows app
+To read real DSS files on Windows, set up the Python reader first. The steps are in [backend/README.md](backend/README.md#setup-windows).
+
+### Git and Jira workflow
+
+- Never commit directly to `main`. All work goes through a pull request.
+- Use one branch per Jira story, named `feature/scrum-<number>-<short-name>`.
+- Start every commit message with the Jira key: `SCRUM-205 Show applied variable name above the chart`.
+- A teammate who did not write the code reviews the pull request before it is merged.
+- Run the tests in [Testing](#testing) before you push.
+
+### AI coding rules (Cline)
+
+The team uses the Cline extension for VS Code. Shared rules live in the repo so every AI agent follows the same conventions:
+
+- `.clinerules/`: always-on rules (project context, React style, unit tests, README updates, Git and Jira workflow, Python backend).
+- `.cline/skills/`: step-by-step skills Cline uses for specific jobs (`add-backend-command`, `connect-page-to-real-data`).
+
+Install Cline from the VS Code Extensions view and add your own API key in its settings. Keep **Execute commands** unchecked so Cline asks before running terminal commands. Never commit API keys.
+
+## Testing
+
+| Part | Tools | Command |
+|---|---|---|
+| Frontend | Vitest + React Testing Library | `npm test` and `npm run lint` from `frontend/` |
+| Backend | Python `unittest` | `py -3 -m unittest discover backend/tests -v` from the repo root |
+| Database schema | Python `unittest` | `py -3 -m unittest db/test_schema.py -v` from the repo root |
+
+Use `python3` instead of `py -3` on Mac and Linux. The backend and schema tests use temporary folders, so they never touch your real `.calsim-data.local/`.
+
+> **CSC 191:** This section is a placeholder. The full test plan will be added in CSC 191.
+
+## Deployment
+
+### Build the portable Windows app
 
 Run these commands from `frontend` after `npm ci`:
 
@@ -39,11 +205,49 @@ The first launch creates `CalSim3Data/` beside the executable. `settings/` holds
 
 This development build is unsigned. Windows may show an unknown-publisher warning.
 
-## AI coding rules (Cline)
+> **CSC 191:** This section is a placeholder. Release and delivery steps for the client will be added in CSC 191.
 
-The team uses the Cline extension for VS Code. Shared rules live in the repo so every AI agent follows the same conventions:
+## Timeline
 
-- `.clinerules/`: always-on rules (project context, React style, unit tests, README updates, Git and Jira workflow, Python backend).
-- `.cline/skills/`: step-by-step skills Cline uses for specific jobs (`add-backend-command`, `connect-page-to-real-data`).
+We work in two-week Scrum sprints tracked in Jira (project `SCRUM`).
 
-Install Cline from the VS Code Extensions view and add your own API key in its settings. Keep **Execute commands** unchecked so Cline asks before running terminal commands. Never commit API keys.
+### CSC 190 (Fall 2026): done
+
+| Sprint | Dates | Stories done | Story points |
+|---|---|---|---|
+| Sprint 1 | Oct 11 – Oct 18, 2026 | 14 | 24 |
+| Sprint 2 | Oct 20 – Nov 1, 2026 | 10 | 24 |
+| Sprint 3 | Nov 2 – Nov 15, 2026 | 14 | 20 |
+| Sprint 4 | Nov 17 – Nov 29, 2026 | 13 | 25 |
+
+### CSC 191 (Spring 2027): planned
+
+Sprint dates come from our Jira board. Each sprint's stories come from our backlog. Story points are set at sprint planning.
+
+| Sprint | Dates | Milestone | Backlog stories | Points |
+|---|---|---|---|---|
+| Sprint 5 | Jan 25 – Feb 7, 2027 | Time-series chart and import feedback | SCRUM-19 View time-series chart · SCRUM-34 View loading message · SCRUM-35 View loading progress · SCRUM-38 View no-data message · SCRUM-39 View no-data guidance · SCRUM-128 Show import progress · SCRUM-133 Show import result | TBD |
+| Sprint 6 | Feb 7 – Feb 20, 2027 | Chart tools | SCRUM-20 Inspect chart data point · SCRUM-21 Zoom in · SCRUM-22 Zoom out · SCRUM-23 Reset chart view · SCRUM-36 View retrieval details · SCRUM-37 Cancel data loading | TBD |
+| Sprint 7 | Feb 21 – Mar 6, 2027 | Time-series details | SCRUM-26 View metadata · SCRUM-27 Identifier · SCRUM-28 Location · SCRUM-29 Category · SCRUM-30 Units · SCRUM-31 Interval · SCRUM-32 Source simulation run · SCRUM-33 Source HEC-DSS file | TBD |
+| Sprint 8 | Mar 7 – Mar 21, 2027 | Moving between pages | SCRUM-24 Open run comparison · SCRUM-25 Open anomaly detection · SCRUM-40 Change unavailable date range · SCRUM-41 Choose another variable · SCRUM-42 Return to variable search · SCRUM-54 Save comparison | TBD |
+| Sprint 9 | Mar 22 – Apr 4, 2027 | Anomaly detection engine | SCRUM-113 Machine-learning-assisted anomaly detection | TBD |
+| | **May 14, 2027** | **Main features complete** (last day of instruction) | | |
+
+## Team
+
+| Name | Main areas |
+|---|---|
+| Santiago Alvarado | Compare Runs |
+| Austin Carrizosa | Import Data, database schema, Python backend |
+| Wenhui Huang | Dashboard, Anomaly Detection, Windows packaging |
+| Skyler Kendrick | Variable and Location Search |
+| Ezequiel Magallanes | Data Explorer, team Cline rules |
+| Pradyun Viswanathan | Simulation Runs |
+
+## Acknowledgments
+
+Thank you to Shankar Parvathinathan and MBK Engineers for sponsoring our project, and to Professor Kenneth Elliott for his guidance.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
