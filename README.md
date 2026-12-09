@@ -222,16 +222,95 @@ We work in two-week Scrum sprints tracked in Jira (project `SCRUM`).
 
 ### CSC 191 (Spring 2027): planned
 
-Sprint dates come from our Jira board. Each sprint's stories come from our backlog. Story points are set at sprint planning.
+Sprint dates, stories, and story points come from our Jira board. Open a sprint below to see its stories.
 
-| Sprint | Dates | Milestone | Backlog stories | Points |
-|---|---|---|---|---|
-| Sprint 5 | Jan 25 – Feb 7, 2027 | Time-series chart and import feedback | SCRUM-19 View time-series chart · SCRUM-34 View loading message · SCRUM-35 View loading progress · SCRUM-38 View no-data message · SCRUM-39 View no-data guidance · SCRUM-128 Show import progress · SCRUM-133 Show import result | TBD |
-| Sprint 6 | Feb 7 – Feb 20, 2027 | Chart tools | SCRUM-20 Inspect chart data point · SCRUM-21 Zoom in · SCRUM-22 Zoom out · SCRUM-23 Reset chart view · SCRUM-36 View retrieval details · SCRUM-37 Cancel data loading | TBD |
-| Sprint 7 | Feb 21 – Mar 6, 2027 | Time-series details | SCRUM-26 View metadata · SCRUM-27 Identifier · SCRUM-28 Location · SCRUM-29 Category · SCRUM-30 Units · SCRUM-31 Interval · SCRUM-32 Source simulation run · SCRUM-33 Source HEC-DSS file | TBD |
-| Sprint 8 | Mar 7 – Mar 21, 2027 | Moving between pages | SCRUM-24 Open run comparison · SCRUM-25 Open anomaly detection · SCRUM-40 Change unavailable date range · SCRUM-41 Choose another variable · SCRUM-42 Return to variable search · SCRUM-54 Save comparison | TBD |
-| Sprint 9 | Mar 22 – Apr 4, 2027 | Anomaly detection engine | SCRUM-113 Machine-learning-assisted anomaly detection | TBD |
-| | **May 14, 2027** | **Main features complete** (last day of instruction) | | |
+| Sprint | Dates | Milestone | Points |
+|---|---|---|---|
+| Sprint 5 | Jan 25 – Feb 7, 2027 | Data Explorer time-series chart · Dashboard shows runs imported this session · Anomaly analysis set up from an imported DSS file | 8 |
+| Sprint 6 | Feb 7 – Feb 20, 2027 | Chart tools (inspect, zoom, reset) · Dashboard restores the saved workspace · Anomaly analysis from saved runs | 8 |
+| Sprint 7 | Feb 21 – Mar 6, 2027 | Time-series details panel · Anomaly detection engine in the Python service | 8 |
+| Sprint 8 | Mar 7 – Mar 21, 2027 | Loading progress and cancel · Saved anomaly results and review decisions | 8 |
+| Sprint 9 | Mar 22 – Apr 4, 2027 | No-data help and links to Compare Runs and Anomaly Detection · Explain and filter findings · Find past analyses | 8 |
+| | **May 14, 2027** | **Main features complete** (last day of instruction) | |
+
+<details>
+<summary><b>Sprint 5</b> (Jan 25 – Feb 7, 2027) · 6 stories · 8 points</summary>
+
+| Story | Owner | Points |
+|---|---|---|
+| SCRUM-19 Data Explorer - View time-series chart | Ezequiel Magallanes | 2 |
+| SCRUM-34 Data Explorer - View loading message | Ezequiel Magallanes | 1 |
+| SCRUM-38 Data Explorer - View no-data message | Ezequiel Magallanes | 1 |
+| SCRUM-260 Dashboard — Reflect runs imported during the current session | Wenhui Huang | 1.25 |
+| SCRUM-264 Anomaly Detection — Configure an analysis using an imported DSS file | Wenhui Huang | 1.5 |
+| SCRUM-268 Dashboard and Anomaly Detection — Carry the active run into analysis setup | Wenhui Huang | 1.25 |
+
+</details>
+
+<details>
+<summary><b>Sprint 6</b> (Feb 7 – Feb 20, 2027) · 7 stories · 8 points</summary>
+
+| Story | Owner | Points |
+|---|---|---|
+| SCRUM-20 Data Explorer - Inspect chart data point | Ezequiel Magallanes | 1 |
+| SCRUM-21 Data Explorer - Zoom in on chart | Ezequiel Magallanes | 1 |
+| SCRUM-22 Data Explorer - Zoom out on chart | Ezequiel Magallanes | 1 |
+| SCRUM-23 Data Explorer - Reset chart view | Ezequiel Magallanes | 1 |
+| SCRUM-272 Dashboard — Restore the saved workspace on startup | Wenhui Huang | 1.25 |
+| SCRUM-276 Anomaly Detection — Configure an analysis from saved runs | Wenhui Huang | 1 |
+| SCRUM-280 Anomaly Detection — Prepare saved observations for the detector | Wenhui Huang | 1.75 |
+
+</details>
+
+<details>
+<summary><b>Sprint 7</b> (Feb 21 – Mar 6, 2027) · 11 stories · 8 points</summary>
+
+| Story | Owner | Points |
+|---|---|---|
+| SCRUM-26 Data Explorer - View time-series metadata | Ezequiel Magallanes | 0.5 |
+| SCRUM-27 Data Explorer - View time-series identifier | Ezequiel Magallanes | 0.5 |
+| SCRUM-28 Data Explorer - View time-series location | Ezequiel Magallanes | 0.5 |
+| SCRUM-29 Data Explorer - View time-series category | Ezequiel Magallanes | 0.5 |
+| SCRUM-30 Data Explorer - View metadata units | Ezequiel Magallanes | 0.5 |
+| SCRUM-31 Data Explorer - View time-series interval | Ezequiel Magallanes | 0.5 |
+| SCRUM-32 Data Explorer - View source simulation run | Ezequiel Magallanes | 0.5 |
+| SCRUM-33 Data Explorer - View source HEC-DSS file | Ezequiel Magallanes | 0.5 |
+| SCRUM-113 Anomaly Detection — Calculate findings in the Python service | Wenhui Huang | 2 |
+| SCRUM-284 Anomaly Detection — Connect Analyze and Cancel to the running job | Wenhui Huang | 1.25 |
+| SCRUM-291 Dashboard — Show recent analysis activity | Wenhui Huang | 0.75 |
+
+</details>
+
+<details>
+<summary><b>Sprint 8</b> (Mar 7 – Mar 21, 2027) · 6 stories · 8 points</summary>
+
+| Story | Owner | Points |
+|---|---|---|
+| SCRUM-35 Data Explorer - View loading progress | Ezequiel Magallanes | 2 |
+| SCRUM-36 Data Explorer - View retrieval details | Ezequiel Magallanes | 1 |
+| SCRUM-37 Data Explorer - Cancel data loading | Ezequiel Magallanes | 1 |
+| SCRUM-295 Anomaly Detection — Save and reopen completed results | Wenhui Huang | 1.75 |
+| SCRUM-299 Anomaly Detection — Persist individual and bulk review decisions | Wenhui Huang | 1.25 |
+| SCRUM-303 Dashboard — Resume reviews from recent activity | Wenhui Huang | 1 |
+
+</details>
+
+<details>
+<summary><b>Sprint 9</b> (Mar 22 – Apr 4, 2027) · 9 stories · 8 points</summary>
+
+| Story | Owner | Points |
+|---|---|---|
+| SCRUM-24 Data Explorer - Open run comparison | Ezequiel Magallanes | 0.5 |
+| SCRUM-25 Data Explorer - Open anomaly detection | Ezequiel Magallanes | 0.5 |
+| SCRUM-39 Data Explorer - View no-data guidance | Ezequiel Magallanes | 1 |
+| SCRUM-40 Data Explorer - Change unavailable date range | Ezequiel Magallanes | 1 |
+| SCRUM-41 Data Explorer - Choose another variable | Ezequiel Magallanes | 0.5 |
+| SCRUM-42 Data Explorer - Return to variable search | Ezequiel Magallanes | 0.5 |
+| SCRUM-307 Anomaly Detection — Explain a finding using its recorded evidence | Wenhui Huang | 1.25 |
+| SCRUM-311 Anomaly Detection — Filter findings by review status | Wenhui Huang | 1.25 |
+| SCRUM-315 Dashboard — Find previous analyses by run | Wenhui Huang | 1.5 |
+
+</details>
 
 ## Team
 
