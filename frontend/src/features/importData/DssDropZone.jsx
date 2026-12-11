@@ -35,7 +35,7 @@ function isFileDrag(event) {
   return Array.from(event.dataTransfer?.types ?? []).includes('Files');
 }
  
-export default function DssDropZone({ selectedFile, error, onFilesChosen, onClearFile }) {
+export default function DssDropZone({ selectedFile, error, onFilesChosen, onClearFile, disabled = false }) {
   // Reference to the hidden <input type="file">, so the Browse button can
   // "click" it for the user and open the OS file dialog.
   const inputRef = useRef(null);
@@ -55,7 +55,7 @@ export default function DssDropZone({ selectedFile, error, onFilesChosen, onClea
   const [dragItemCount, setDragItemCount] = useState(0);
  
   function handleDragEnter(event) {
-    if (!isFileDrag(event)) return;
+    if (disabled || !isFileDrag(event)) return;
     event.preventDefault();
     dragDepth.current += 1;
     setIsDragging(true);
@@ -70,7 +70,7 @@ export default function DssDropZone({ selectedFile, error, onFilesChosen, onClea
     // dragover. Without this line, the drop event never fires.
     event.preventDefault();
     // Shows the "copy" cursor (+) instead of a "move" or "not allowed" cursor.
-    event.dataTransfer.dropEffect = 'copy';
+    event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
   }
  
   function handleDragLeave(event) {
@@ -92,7 +92,7 @@ export default function DssDropZone({ selectedFile, error, onFilesChosen, onClea
     // Copy into a real array right away. FileList is a "live" browser object,
     // and copying makes it safe to hand to the parent.
     const files = Array.from(event.dataTransfer?.files ?? []);
-    if (files.length > 0) onFilesChosen(files);
+    if (!disabled && files.length > 0) onFilesChosen(files);
   }
  
   // SCRUM-117: Browse Files opens the native OS file picker by clicking the
@@ -165,11 +165,11 @@ export default function DssDropZone({ selectedFile, error, onFilesChosen, onClea
       <div className="import-data-dropzone-actions">
         {/* type="button" matters: these sit inside the page's <form>, and a
             button's default type is "submit", which would submit the form. */}
-        <button type="button" onClick={openFileDialog}>
+        <button type="button" onClick={openFileDialog} disabled={disabled}>
           {selectedFile ? 'Choose a Different File' : 'Browse Files'}
         </button>
         {selectedFile && (
-          <button type="button" onClick={onClearFile}>Remove</button>
+          <button type="button" onClick={onClearFile} disabled={disabled}>Remove</button>
         )}
       </div>
  
@@ -186,6 +186,7 @@ export default function DssDropZone({ selectedFile, error, onFilesChosen, onClea
         accept=".dss"
         aria-label="Choose HEC-DSS file"
         hidden
+        disabled={disabled}
         tabIndex={-1}
         onChange={handleInputChange}
       />

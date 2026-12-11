@@ -7,7 +7,7 @@
 # Pinned because we verified its exact behaviour (catalog condensing, record
 # types, debug-level silencing) on this version. Ships Windows + Linux wheels
 # only (no Mac), which is why the app must keep working without the backend.
-hecdss==0.1.33
+hecdss==0.1.33; sys_platform != "darwin"
 
 # hecdss returns values as numpy arrays.
 numpy>=1.24
@@ -17,3 +17,6 @@ numpy>=1.24
 # DSS 6 on Windows only. The marker skips it elsewhere, and the reader then reports an
 # actionable error instead of the service failing to start.
 pydsstools==3.1.0; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and platform_machine == "x86_64")
+
+# Reads DSS 7 on Apple Silicon, including temporary copies migrated from DSS 6.
+pyheclib==0.4.4; sys_platform == "darwin" and platform_machine == "arm64"

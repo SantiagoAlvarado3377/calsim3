@@ -1,13 +1,12 @@
-"""Read-only HEC-DSS 6/7 reader built on pydsstools (SCRUM Compare Runs).
+"""Read-only HEC-DSS 6/7 catalog and series reader.
 
-Opens a DSS file, lists its monthly time series and reads their observations.
+Opens a DSS file, lists time series, and reads their observations.
 It never writes to the file and never touches the SQLite database; the service
 (service.py) exposes it as the `dss_catalog` and `dss_read_series` commands.
 
-pydsstools is imported lazily so the rest of the service works on platforms
-without a wheel (macOS, Linux arm64). It reads DSS 6 on Windows only; on other
-platforms only DSS 7 opens, and every failure is reported as a DssReadError with
-a code React can act on and a message a person can read.
+Readers are imported lazily so the database works without DSS dependencies.
+Windows and Linux use pydsstools. macOS uses a separate adapter that can
+migrate a temporary DSS 6 copy before reading it.
 """
 
 import collections
@@ -18,6 +17,7 @@ from datetime import timedelta
 
 PYDSSTOOLS_VERSION = "3.1.0"
 MONTHLY_INTERVAL = re.compile(r"^1(?:MON|MONTH)$", re.IGNORECASE)
+DATE_INTERVAL = re.compile(r"^(?:[1-9]\d*(?:DAY|WEEK|MON(?:TH)?|YEAR)|(?:SEMI|TRI)-?MONTH)$", re.IGNORECASE)
 # DSS marks missing values with these sentinels; pydsstools' nodata mask is
 # authoritative, the sentinels are a safety net.
 MISSING_SENTINELS = (-901.0, -902.0)
@@ -52,7 +52,11 @@ def header_version(path):
 
 
 def _open(path, version):
-    """Open `path` read-only with pydsstools. Replaced by a fake in unit tests."""
+    """Select the platform reader. Replaced by a fake in unit tests."""
+    if sys.platform == "darwin":
+        from dss_macos import MacDss
+        return MacDss(path, version)
+
     try:
         from pydsstools.heclib.dss import HecDss
     except Exception as error:  # noqa: BLE001 - any import failure means no usable library
@@ -84,13 +88,13 @@ def _dss6_platform_error():
 
 
 def open_dss(path):
-    """Validate the header, then open the file. Returns an open pydsstools handle."""
+    """Validate the header and open the reader, retaining the source version."""
     version = header_version(path)
     if version is None:
         raise DssReadError("not_dss", "This file is not a HEC-DSS file. Choose a .dss file.")
     if version == 0:
         raise DssReadError("unsupported_version", "This DSS file version is not supported. Only DSS 6 and DSS 7 are.")
-    if version == 6 and sys.platform != "win32":
+    if version == 6 and sys.platform not in ("win32", "darwin"):
         raise _dss6_platform_error()
     return _open(path, version), version
 
@@ -160,6 +164,38 @@ def _read_block(dss, pathname):
 
 def _present_dates(rows):
     return [date for date, value in rows if value is not None]
+
+
+def import_series(dss, skipped_blocks):
+    """Yield one date-based series at a time for the saved-run transaction."""
+    for parts, blocks in _series_blocks(dss, monthly_only=False).items():
+        if not DATE_INTERVAL.fullmatch(parts[3]):
+            continue  # the saved observations schema has one value per date
+
+        values = {}
+        units = data_type = ""
+        for pathname in blocks:
+            try:
+                block_units, block_type, rows = _read_block(dss, pathname)
+            except DssReadError:
+                skipped_blocks.append(pathname)
+                continue
+            units = units or block_units
+            data_type = data_type or block_type
+            for day, value in rows:
+                # Missing padding in an overlapping block cannot overwrite data.
+                if value is not None or day not in values:
+                    values[day] = value
+
+        present = [day for day, value in values.items() if value is not None]
+        if not present:
+            continue
+        start, end = min(present), max(present)
+        points = [(day, value) for day, value in values.items() if start <= day <= end]
+        yield {
+            "parts": parts, "pathname": canonical_pathname(*parts), "units": units,
+            "data_type": data_type, "start_date": start, "end_date": end, "points": points,
+        }
 
 
 def read_catalog(path, monthly_only=True):

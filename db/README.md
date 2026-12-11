@@ -2,7 +2,7 @@
  
 SQLite schema for saving imported runs and their series **catalog** between sessions.
 The Python service creates this schema and Variable Search reads the saved, ready-run catalog.
-The separate saved-run import pipeline is responsible for populating it.
+Desktop Import Data populates the catalog and observations through the Python service.
  
 | File | What it is |
 |---|---|
@@ -84,16 +84,13 @@ Dates must be canonical `YYYY-MM-DD` calendar dates and values numeric, or `NULL
 for missing data. The reader skips invalid calendar dates and treats non-finite
 values as missing. It never fabricates values for catalog-only imports.
 
-The separate saved-run import pipeline must insert the catalog row, obtain its
-integer `series.id`, combine all DSS date blocks into one series, normalize DSS
-missing-value sentinels to `NULL`, and save observations before marking the run
-`ready`. Import observations in a transaction using parameterized statements:
+The desktop importer combines DSS date blocks, normalizes missing-value
+sentinels to `NULL`, and saves the catalog and observations in one transaction.
+Each observation is linked to the integer `series.id` for its catalog row:
 
 ```sql
 INSERT INTO series_values (series_id, date, value) VALUES (?, ?, ?);
 ```
 
-Existing databases gain the empty table on connection; existing catalog rows are
-preserved. Importing a browser File on the current Import Data page is still
-session-only; that page does not populate SQLite. This feature reads the saved
-database and does not replace the separate persistent-import work.
+Existing databases gain the empty table on connection and preserve their catalog
+rows. Browser preview imports remain session-only.

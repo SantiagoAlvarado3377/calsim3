@@ -5,7 +5,9 @@
 // toBeTruthy()/toBe() (jest-dom matchers aren't installed).
  
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { File as NodeFile } from 'node:buffer';
+import { readFileSync } from 'node:fs';
 import App from '../App.jsx';
 import { formatFileSize, validateDssFile } from '../features/importData/validateDssFile.js';
 import { fileNameToRunName, RUN_NAME_MAX_LENGTH } from '../features/importData/fileNameToRunName.js';
@@ -13,6 +15,7 @@ import { validateRunMetadata } from '../features/importData/validateRunMetadata.
  
 afterEach(() => {
   cleanup();
+  delete window.calsim;
   vi.restoreAllMocks(); // undo any spies (e.g. on input.click) between tests
 });
  
@@ -467,6 +470,59 @@ describe('Import Data page', () => {
     expect(importButton().disabled).toBe(true);
   });
 
+  it('waits for the desktop to save the catalog before confirming the import', async () => {
+    const run = { id: 'run-saved', name: 'scenario 2026', source: 'scenario_2026.dss', status: 'ready' };
+    let finishImport;
+    window.calsim = {
+      call: (command, args) => {
+        if (command === 'dss_import_run' && args.path === '/runs/scenario_2026.dss' && args.name === run.name) {
+          return new Promise(resolve => { finishImport = resolve; });
+        }
+        throw new Error('Unexpected desktop call');
+      },
+      pathForFile: file => `/runs/${file.name}`,
+    };
+    openImportData();
+    browseFor(makeFile(run.source));
+    fireEvent.click(importButton());
+
+    expect(screen.getByRole('status').textContent).toMatch(/Reading and saving/);
+    expect(page().getByRole('combobox', { name: 'Active run:' }).value).toBe('');
+    await act(async () => finishImport({ ok: true, result: run }));
+
+    expect(screen.getByRole('status').textContent).toMatch(/available in Variable Search/);
+    expect(page().getByRole('combobox', { name: 'Active run:' }).value).toBe(run.id);
+  });
+
+  it('keeps the form available for retry when desktop import fails', async () => {
+    window.calsim = {
+      call: async () => ({ ok: false, error: { code: 'corrupt', message: 'Export the file again and retry.' } }),
+      pathForFile: file => `/runs/${file.name}`,
+    };
+    openImportData();
+    browseFor(makeFile('scenario_2026.dss'));
+    fireEvent.click(importButton());
+
+    expect(await screen.findByText('Export the file again and retry.')).toBeTruthy();
+    expect(runNameValue()).toBe('scenario 2026');
+    expect(importButton().disabled).toBe(false);
+    expect(page().getByRole('combobox', { name: 'Active run:' }).value).toBe('');
+  });
+
+  it('preserves a readable DSS 7 session import when the native reader is unavailable', async () => {
+    const bytes = readFileSync(`${import.meta.dirname}/../features/variableSearch/dss/fixtures/calsim_sample.dss`);
+    window.calsim = {
+      call: async () => ({ ok: false, error: { code: 'dss_library_unavailable', message: 'Native reader unavailable.' } }),
+      pathForFile: file => `/runs/${file.name}`,
+    };
+    openImportData();
+    browseFor(new NodeFile([bytes], 'calsim_sample.dss'));
+    fireEvent.click(importButton());
+
+    expect(await screen.findByText(/available for this session only/)).toBeTruthy();
+    expect(page().getByRole('combobox', { name: 'Active run:' }).value).toMatch(/^run-/);
+  });
+
   it('after an import, shows no field error and auto-fills from the next file', () => {
     openImportData();
     browseFor(makeFile('a.dss'));
@@ -677,4 +733,3 @@ describe('validateRunMetadata (SCRUM-124)', () => {
     });
   });
 });
- 

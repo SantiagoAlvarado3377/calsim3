@@ -15,8 +15,9 @@ Standard library only (sqlite3), so nothing extra to install for this part.
 
 import sqlite3
 import math
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 # backend/database.py -> repo root -> db/schema.sql. Resolved from this file's
 # location (not the current folder), so it works no matter where Python was
@@ -141,6 +142,43 @@ def _run_row_to_dict(row):
         "errorMessage": row["error_message"],
         "dssVersion": row["dss_version"],
     }
+
+
+class EmptyRunError(Exception):
+    """There were no series with observations to save."""
+
+
+def save_run(connection, name, description, source, version, series):
+    """Commit a ready run and its observations together. None means duplicate name."""
+    run_id = f"run-{uuid4().hex}"
+    imported_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    with connection:
+        run = connection.execute(
+            """INSERT INTO runs (id, name, description, source_file_name, imported_at, status, dss_version)
+               VALUES (?, ?, ?, ?, ?, 'ready', ?) ON CONFLICT(name) DO NOTHING""",
+            (run_id, name, description, source, imported_at, version),
+        )
+        if run.rowcount == 0:
+            return None
+
+        series_count = 0
+        for item in series:
+            points = item["points"]
+            cursor = connection.execute(
+                """INSERT INTO series (run_id, pathname, part_a, part_b, part_c, part_e, part_f,
+                                       units, data_type, start_date, end_date, value_count)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (run_id, item["pathname"], *item["parts"], item["units"], item["data_type"],
+                 item["start_date"], item["end_date"], len(points)),
+            )
+            connection.executemany(
+                "INSERT INTO series_values (series_id, date, value) VALUES (?, ?, ?)",
+                ((cursor.lastrowid, day, value) for day, value in points),
+            )
+            series_count += 1
+        if not series_count:
+            raise EmptyRunError()
+        return next(saved for saved in list_runs(connection) if saved["id"] == run_id)
 
 
 def variable_catalog(connection):

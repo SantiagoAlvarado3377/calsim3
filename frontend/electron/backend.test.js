@@ -57,7 +57,18 @@ it('selects the Python interpreter per platform and honours CALSIM_PYTHON', () =
   expect(pythonCommand({ platform: 'linux', env: { CALSIM_PYTHON: '/opt/py/bin/python' } }))
     .toEqual({ command: '/opt/py/bin/python', args: [] });
 });
-it('passes the read-only DSS commands to the Python service and returns its errors', async () => {
+it('uses the Mac DSS virtual environment in the app data folder when configured', () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'calsim-dss-mac-'));
+  directories.push(dataDir);
+  const pythonDir = path.join(dataDir, 'dss-runtime', 'venv', 'bin');
+  mkdirSync(pythonDir, { recursive: true });
+  const python = path.join(pythonDir, 'python3');
+  writeFileSync(python, '');
+  expect(pythonCommand({ platform: 'darwin', env: {}, dataDir })).toEqual({ command: python, args: [] });
+  expect(pythonCommand({ platform: 'darwin', env: { CALSIM_PYTHON: '/custom/python' }, dataDir }))
+    .toEqual({ command: '/custom/python', args: [] });
+});
+it('passes DSS reads and imports to the Python service and returns its errors', async () => {
   const backend = setup();
   const dataDir = directories.at(-1);
   const notDss = path.join(dataDir, 'notes.dss');
@@ -65,6 +76,8 @@ it('passes the read-only DSS commands to the Python service and returns its erro
   expect((await backend.call('dss_catalog', { path: notDss })).error.code).toBe('not_dss');
   expect((await backend.call('dss_catalog', { path: 'relative.dss' })).error.code).toBe('invalid_args');
   expect((await backend.call('dss_read_series', { path: notDss, a: 'A' })).error.code).toBe('invalid_args');
+  expect((await backend.call('dss_import_run', { path: notDss, name: 'Invalid run' })).error.code).toBe('not_dss');
+  expect((await backend.call('list_runs')).result).toEqual([]);
 });
 it('gives DSS reads their own timeout', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'calsim-dss-stalled-'));

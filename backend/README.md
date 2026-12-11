@@ -40,7 +40,28 @@ The database commands use Python's standard library. The desktop DSS reader
 uses `pydsstools` for DSS 7 on Windows x64 and Linux x86_64, and for DSS 6 on
 Windows x64. The reader reports skipped unreadable records and keeps readable
 monthly series available. Electron defaults to `py -3` on Windows and
-`python3` elsewhere when `CALSIM_PYTHON` is unset.
+`python3` elsewhere when `CALSIM_PYTHON` is unset and no Mac reader is configured.
+
+## Setup (Apple Silicon macOS)
+
+Install Apple Silicon Python 3.10+ on macOS 14 or newer. DSS 6 migration uses
+an Intel JDK 17 and Rosetta. Download and mount the official
+[Vortex 1.0.0 Mac disk image](https://github.com/HydrologicEngineeringCenter/Vortex/releases/tag/v1.0.0)
+to access its HEC DSS migrator. You can use the app directly from the mounted image for setup.
+
+From the repo root, run setup with the mounted `vortex-ui.app` path:
+
+```sh
+bash tools/dss-validation/setup-macos-dss.sh /path/to/vortex-ui.app
+cd frontend
+npm run desktop:dev
+```
+
+Setup verifies the migrator JAR and installs the Mac reader in the workspace's
+`dss-runtime` folder. Electron uses that Python environment on the next launch.
+The service migrates DSS 6 files in a temporary copy, reads regular time series
+using `pyheclib`, and records the source as DSS 6. DSS 7 files skip migration.
+For a separate data directory, use the same `CALSIM_DATA_DIR` for setup and launch.
 
 ## Running the tests
 
@@ -111,6 +132,7 @@ but don't rely on it.)
 |---|---|---|
 | `ping` | none | `{ version, dbPath }` |
 | `list_variables` | none | Ready-run catalog snapshot described below |
+| `dss_import_run` | `{ path, name, description? }` | Saved ready run in the same shape as `list_runs`, with `skippedBlocks` if any records were unreadable |
 | `read_variable_values` | `{ "variableId": 1 }` | `{ variableId, units, points: [{ date, value }] }` for one ready series, oldest first; missing values are `null` |
 | `list_runs` | none | Array of runs, newest first, same camelCase shape as `createRun()` in `frontend/src/data/runModel.js`, plus `errorMessage` and `dssVersion`. `catalogSummary` is `{ seriesCount, variableCount, startDate, endDate }` for `ready` runs, `null` otherwise |
 
@@ -128,8 +150,15 @@ this catalog and the control is disabled. Search, filters, sorting and paging op
 this returned snapshot. An existing database is upgraded with an empty `series.description`
 column without replacing its data.
 
-Electron permits only allow-listed commands from its own main frame. Requests have a
-30-second timeout; a stopped/stalled service is restarted on retry. Quitting closes stdin.
+`dss_import_run` opens the selected file read-only. It saves regular time series
+with daily or longer intervals and at least one observation. The run, catalog,
+and observations are committed together. Readable records are saved even if some
+records are unreadable. Duplicate names and files without importable series return
+an error, and a failed import leaves no saved run.
+
+Electron permits only allow-listed commands from its own main frame. Database
+queries have a 30-second timeout. A run import can take up to 10 minutes.
+A stopped or stalled service is restarted on retry. Quitting closes stdin.
 
 ## Adding a command
 

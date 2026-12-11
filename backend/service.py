@@ -47,8 +47,10 @@ import argparse
 import json
 import logging
 import os
+import signal
 import sys
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 # Make "import database" work however the script is started. When run as
@@ -167,6 +169,41 @@ def _run_dss(reader_call):
         return reader_call()
     except dss_reader.DssReadError as error:
         raise CommandError(error.code, error.message)
+
+
+@command("dss_import_run")
+def dss_import_run(args, ctx):
+    """Read the selected file and save a ready run for Variable Search."""
+    path = _dss_path(args)
+    name = args.get("name")
+    description = args.get("description", "")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
+        raise CommandError("invalid_args", "Enter a run name between 1 and 100 characters.")
+    if not isinstance(description, str) or len(description.strip()) > 500:
+        raise CommandError("invalid_args", "Description must be 500 characters or fewer.")
+
+    try:
+        dss, version = dss_reader.open_dss(path)
+    except dss_reader.DssReadError as error:
+        if error.code == "dss6_unsupported_platform":
+            raise CommandError(error.code, "Import DSS 6 files on Windows or on a Mac with the DSS reader configured.") from error
+        raise CommandError(error.code, error.message) from error
+    skipped_blocks = []
+    with closing(dss):
+        try:
+            run = database.save_run(
+                ctx.connection, name.strip(), description.strip(), Path(path).name,
+                version, dss_reader.import_series(dss, skipped_blocks),
+            )
+        except database.EmptyRunError:
+            if skipped_blocks:
+                raise CommandError("corrupt", "No date-based series could be read. Export the file again and retry.")
+            raise CommandError("empty_dss_catalog", "This DSS file has no date-based series with observations to import.")
+    if run is None:
+        raise CommandError("duplicate_run_name", "A saved run already has this name. Choose a different name.")
+    if skipped_blocks:
+        run["skippedBlocks"] = len(skipped_blocks)
+    return run
 
 
 @command("dss_catalog")
@@ -307,8 +344,15 @@ def parse_args(argv):
     return parser.parse_args(argv)
 
 
+def _terminate_service(signum, _frame):
+    # Unwind the Java subprocess and its temporary DSS copy before exiting.
+    raise SystemExit(128 + signum)
+
+
 def main(argv=None):
     args = parse_args(argv)
+    if sys.platform == "darwin":
+        signal.signal(signal.SIGTERM, _terminate_service)
 
     # Logs -> stderr only. No timestamp: Electron writes the line into
     # desktop.log with its own timestamp and a [backend] prefix.
@@ -321,6 +365,7 @@ def main(argv=None):
     sys.stdin.reconfigure(encoding="utf-8")
 
     data_dir = Path(args.data_dir).resolve()
+    os.environ.setdefault("CALSIM_DSS_MIGRATOR_JAR", str(data_dir / "dss-runtime" / "hec-dss-migrator.jar"))
     db_path = data_dir / database.DB_FILE_NAME
     try:
         data_dir.mkdir(parents=True, exist_ok=True)

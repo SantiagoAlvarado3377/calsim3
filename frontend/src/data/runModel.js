@@ -86,9 +86,8 @@ export function createRun({ name, description, file, now = new Date() }) {
     // which is why the database stores it as TEXT too.
     importedAt: now.toISOString(),
  
-    // No processing step exists yet: the moment Import is clicked the run is
-    // usable (Variable Search reads the File directly). Once the real import
-    // pipeline exists, this will start as PROCESSING and move to READY/FAILED.
+    // The browser uses this session run as-is. The desktop adds the saved run
+    // returned by the service once its catalog and observations are ready.
     status: RUN_STATUS.READY,
  
     // Will hold counts + date range ({ seriesCount, variableCount, startDate, endDate })
@@ -96,7 +95,7 @@ export function createRun({ name, description, file, now = new Date() }) {
     // null = "not read yet", which is different from "read and empty".
     catalogSummary: null,
  
-    // Kept so Variable Search can keep reading the DSS file this session.
+    // Kept for pages that read the selected DSS file during this session.
     // Never saved to the database (a File object can't be stored there).
     file,
   };

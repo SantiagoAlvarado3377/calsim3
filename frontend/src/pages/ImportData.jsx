@@ -1,6 +1,6 @@
 // Import Data page (SCRUM-114).
 // Lets the user choose a completed CalSim 3 run's HEC-DSS (.dss) file, name the
-// run, and import it for this session (Variable Search reads the file locally).
+// run, and save its catalog and values in the desktop app.
 //
 // How the pieces fit:
 //   ImportData (this file)  -> owns the form state: chosen file, error, run name, description
@@ -9,9 +9,6 @@
 //   fileNameToRunName       -> suggests a run name from the file name (SCRUM-122)
 //   validateRunMetadata     -> rules + messages for Run name / Description (SCRUM-124)
 //
-// App.jsx also passes an onNavigate prop. This page doesn't use it yet, so it
-// isn't destructured (that keeps ESLint's no-unused-vars quiet). Add it back
-// when a later story needs to send the user somewhere after importing.
  
 import { useEffect, useState } from 'react';
 import PageHeader from '../components/PageHeader.jsx';
@@ -48,7 +45,7 @@ function InfoIcon() {
  
 // existingRunNames defaults to the mock names; tests or a future storage
 // story can pass a different list.
-function ImportData({ onImport, existingRunNames = mockRunNames }) {
+function ImportData({ onImport, existingRunNames = mockRunNames, desktopImport = false, isImporting = false }) {
   // The File object the user chose (or null). Holding the whole File (not just
   // its name) means a later story can actually read or upload the contents.
   const [selectedFile, setSelectedFile] = useState(null);
@@ -65,6 +62,7 @@ function ImportData({ onImport, existingRunNames = mockRunNames }) {
   const [touched, setTouched] = useState(untouchedFields);
   // Feedback shown after clicking Import Data ('' = nothing to show).
   const [statusMessage, setStatusMessage] = useState('');
+  const [importError, setImportError] = useState('');
  
   // Safety net: if someone drops a file just OUTSIDE the drop zone, the
   // browser's default is to open that file and navigate away, which would
@@ -86,7 +84,9 @@ function ImportData({ onImport, existingRunNames = mockRunNames }) {
  
   // Called by DssDropZone with an array of files, from either a drop or Browse.
   function handleFilesChosen(files) {
+    if (isImporting) return;
     setStatusMessage(''); // a new choice makes any old "ready" message stale
+    setImportError('');
  
     if (files.length > 1) {
       setSelectedFile(null);
@@ -126,6 +126,7 @@ function ImportData({ onImport, existingRunNames = mockRunNames }) {
     setSelectedFile(null);
     setFileError('');
     setStatusMessage('');
+    setImportError('');
     // If the run name only came from the file (the user never typed one),
     // it belongs to that file, so Remove takes it away too. A name the user
     // typed is kept. (Not in the ticket; a team-agreed default.)
@@ -143,6 +144,7 @@ function ImportData({ onImport, existingRunNames = mockRunNames }) {
     const { name, value } = event.target;
     setFields(current => ({ ...current, [name]: value }));
     setStatusMessage('');
+    setImportError('');
  
     // SCRUM-122: typing in Run name marks it as the user's own...
     // ...unless they cleared it completely, which hands control back to
@@ -182,34 +184,39 @@ function ImportData({ onImport, existingRunNames = mockRunNames }) {
   // covers the old "needs a run name" rule.)
   const isFormValid = selectedFile !== null && errors.runName === '' && errors.description === '';
  
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault(); // stop the browser's default full-page form submit
     // Ticket: errors also appear when Import is clicked. The button is disabled
     // while anything is invalid, so in practice this only matters if a submit
     // sneaks through another way, but marking both touched keeps the rule true.
     setTouched({ runName: true, description: true });
-    if (!isFormValid) return; // belt and braces; the button is disabled anyway
- 
-    // SCRUM-163: hand the run and its File to the app for this session so
-    // Variable Search can read it.
-    // SCRUM-125: the run object now comes from the shared createRun() in
-    // src/data/runModel.js instead of being built inline here, so every run has
-    // the same shape (including status, filePath and catalogSummary) that the
-    // database schema expects. createRun does the trimming too.
-    onImport?.(
-      createRun({
-        name: fields.runName,
-        description: fields.description,
-        file: selectedFile,
-      }),
-    );
-    // Clear the form the same way Cancel does (so the same run isn't added
-    // twice, no "Run name is required." shows, and the next file auto-fills),
-    // then confirm. The status set after handleCancel wins.
+    if (!isFormValid || isImporting) return;
+
+    const run = createRun({ name: fields.runName, description: fields.description, file: selectedFile });
+    let saved;
+    setImportError('');
+    try {
+      if (desktopImport) {
+        setStatusMessage('Reading and saving the DSS file…');
+        saved = await onImport(run);
+      } else {
+        onImport?.(run);
+      }
+    } catch (error) {
+      setStatusMessage('');
+      setImportError(error.message || 'Unable to import this run. Please try again.');
+      return;
+    }
     handleCancel();
-    setStatusMessage(
-      `"${fields.runName.trim()}" was imported from ${selectedFile.name} and is now the active run.`,
-    );
+    if (saved) {
+      const skipped = saved.skippedBlocks;
+      const warning = skipped ? ` Skipped ${skipped} unreadable DSS ${skipped === 1 ? 'record' : 'records'}.` : '';
+      setStatusMessage(`"${run.name}" was saved and is available in Variable Search.${warning}`);
+    } else if (desktopImport) {
+      setStatusMessage(`"${run.name}" is available for this session only. A native DSS reader is required to save it for Variable Search.`);
+    } else {
+      setStatusMessage(`"${run.name}" was imported from ${run.source} and is now the active run.`);
+    }
   }
  
   // SCRUM-123: Cancel = "start over". Put EVERY piece of form state back to its
@@ -231,6 +238,7 @@ function ImportData({ onImport, existingRunNames = mockRunNames }) {
     setRunNameEdited(false);
     setTouched(untouchedFields);
     setStatusMessage('');
+    setImportError('');
   }
  
   return (
@@ -250,6 +258,7 @@ function ImportData({ onImport, existingRunNames = mockRunNames }) {
             error={fileError}
             onFilesChosen={handleFilesChosen}
             onClearFile={clearFile}
+            disabled={isImporting}
           />
  
           <div className="import-data-fields">
@@ -268,6 +277,7 @@ function ImportData({ onImport, existingRunNames = mockRunNames }) {
                   value={fields.runName}
                   onChange={handleFieldChange}
                   onBlur={handleFieldBlur}
+                  disabled={isImporting}
                   required
                   autoComplete="off"
                   // aria-invalid tells screen readers the value has a problem;
@@ -292,6 +302,7 @@ function ImportData({ onImport, existingRunNames = mockRunNames }) {
                   value={fields.description}
                   onChange={handleFieldChange}
                   onBlur={handleFieldBlur}
+                  disabled={isImporting}
                   autoComplete="off"
                   aria-invalid={visibleErrors.description ? true : undefined}
                   aria-describedby={visibleErrors.description ? 'import-description-error' : undefined}
@@ -307,16 +318,19 @@ function ImportData({ onImport, existingRunNames = mockRunNames }) {
           </p>
  
           <p className="import-data-prototype-note">
-            Imported runs are kept for this session. The DSS file is read on this computer; nothing is uploaded.
+            {desktopImport
+              ? 'Imported runs are saved on this computer and available in Variable Search.'
+              : 'Browser imports are kept for this session. Use the desktop app to save runs for Variable Search.'}
           </p>
  
           {/* role="status" = polite live region: screen readers read the
               message when it appears. Hidden by CSS while empty. */}
           <p className="import-data-status" role="status">{statusMessage}</p>
+          {importError && <p className="import-data-field-error" role="alert">{importError}</p>}
  
           <div className="import-data-actions">
-            <button type="button" onClick={handleCancel}>Cancel</button>
-            <button type="submit" className="import-data-primary" disabled={!isFormValid}>
+            <button type="button" onClick={handleCancel} disabled={isImporting}>Cancel</button>
+            <button type="submit" className="import-data-primary" disabled={!isFormValid || isImporting}>
               Import Data
             </button>
           </div>

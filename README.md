@@ -1,7 +1,7 @@
 # calsim3
 CSC 190/191 Senior Project – CalSim 3 data analysis and visualization application
 
-## Desktop development on Windows
+## Desktop development
 
 Install Node.js 22.12 or newer with npm and Python 3.10 or newer (`py -3` on Windows, `python3` on Mac/Linux). From `frontend`, install the locked dependencies and start Electron:
 
@@ -14,12 +14,20 @@ npm run desktop:dev
 `npm run desktop:dev` refreshes the window as you edit and stops its development server when you close it.
 Use `npm run desktop:start` to build and open the production UI locally. If the build fails, the command reports the error and exits.
 Development launches store their local data in `.calsim-data.local/` at the repository root.
-Variable Search and its charts read ready-run catalogs and saved observations from `calsim.db` through the Python service; they do not
-use the session-only Import Data file or sample variables. An empty database shows an empty state.
-The saved-run import pipeline must populate `runs`, `series`, and `series_values`; this query feature does not
-persist session imports. Browser-only development shows a desktop-access message on this page.
+In the desktop app, use **Import Data** to save a DSS run. After the import completes,
+its variables and charts are available in **Variable Search** and remain available after reopening the app.
+Set up the Python DSS reader using the [backend instructions](backend/README.md).
+The desktop reader supports DSS 6 and 7 on Windows x64 and Apple Silicon macOS,
+and DSS 7 on Linux x86_64.
+Browser preview imports are session-only.
 For isolated desktop QA, set `CALSIM_DATA_DIR` to a separate data folder before launching.
 Set `CALSIM_PYTHON` to an interpreter executable if Python is not on PATH.
+
+### DSS files on Apple Silicon Macs
+
+Set up the Mac reader once using the [macOS backend instructions](backend/README.md#setup-apple-silicon-macos).
+Choose the original DSS 6 or DSS 7 file in **Import Data**. The app reads a
+temporary copy and automatically migrates DSS 6 copies before import.
 
 ## Build the portable Windows app
 

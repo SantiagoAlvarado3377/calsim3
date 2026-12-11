@@ -1,19 +1,27 @@
 const { spawn } = require('node:child_process');
+const { existsSync } = require('node:fs');
 const { createInterface } = require('node:readline');
 const path = require('node:path');
 
 const ALLOWED_COMMANDS = new Set([
   'ping', 'list_runs', 'list_variables', 'read_variable_values',
-  // Read-only DSS 6/7 reads for Compare Runs session files (backend/dss_reader.py).
-  'dss_catalog', 'dss_read_series',
+  // DSS reads and saved-run imports use the same read-only file reader.
+  'dss_catalog', 'dss_read_series', 'dss_import_run',
 ]);
-// A DSS catalog walks every series of a file that can be hundreds of MB, so it gets
-// more time than a database query before the service is treated as stalled.
-const COMMAND_TIMEOUTS = { dss_catalog: 180000, dss_read_series: 60000 };
+// DSS operations can walk hundreds of MB before the service can reply.
+const COMMAND_TIMEOUTS = {
+  dss_catalog: 180000,
+  dss_read_series: process.platform === 'darwin' ? 180000 : 60000,
+  dss_import_run: 600000,
+};
 // Windows: `py -3` (python3 may be the Microsoft Store alias). Elsewhere: python3.
 // CALSIM_PYTHON overrides both and receives no launcher arguments.
-function pythonCommand({ platform = process.platform, env = process.env } = {}) {
+function pythonCommand({ platform = process.platform, env = process.env, dataDir } = {}) {
   if (env.CALSIM_PYTHON) return { command: env.CALSIM_PYTHON, args: [] };
+  if (platform === 'darwin' && dataDir) {
+    const macPython = path.join(dataDir, 'dss-runtime', 'venv', 'bin', 'python3');
+    if (existsSync(macPython)) return { command: macPython, args: [] };
+  }
   return platform === 'win32' ? { command: 'py', args: ['-3'] } : { command: 'python3', args: [] };
 }
 const failure = (code, message) => ({ ok: false, error: { code, message } });
@@ -33,7 +41,7 @@ function createBackend({ resourceRoot, dataDir, log = () => {}, timeout = 30000,
     pending.clear();
   }
   function start() {
-    const python = pythonCommand();
+    const python = pythonCommand({ dataDir });
     const processChild = spawn(python.command, [...python.args, '-u', path.join(resourceRoot, 'backend/service.py'), '--data-dir', dataDir], {
       windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
     });
@@ -79,7 +87,9 @@ function createBackend({ resourceRoot, dataDir, log = () => {}, timeout = 30000,
         // A blocked service cannot process subsequent retries. Restart it.
         const closing = child;
         child = undefined;
-        failAll(command.startsWith('dss_')
+        failAll(command === 'dss_import_run'
+          ? 'Importing the DSS file timed out. Please try again.'
+          : command.startsWith('dss_')
           ? 'Reading the DSS file timed out. Please try again.'
           : 'The database query timed out. Please try again.');
         closing?.kill();

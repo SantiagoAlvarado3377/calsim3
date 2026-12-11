@@ -8,6 +8,8 @@ import AnomalyDetection from './pages/AnomalyDetection.jsx';
 import { mockSimulationRuns } from './data/mockSimulationRuns.js';
 import SimulationRuns from './pages/SimulationRuns';
 import { ActiveRunContext } from './components/ActiveRunContext.js';
+import { callDatabase } from './features/variableSearch/database.js';
+import { readDssCatalog } from './features/variableSearch/dss/readDssCatalog.js';
 import './App.css';
 
 const sidebarDestinations = [
@@ -20,7 +22,7 @@ const sidebarDestinations = [
     { id: 'anomaly-detection', label: 'Anomaly Detection' },
 ];
 
-function Sidebar({ currentPage, onNavigate }) {
+function Sidebar({ currentPage, onNavigate, isImporting }) {
     return (
         <aside className="sidebar">
             <h2>CalSim 3 Copilot</h2>
@@ -29,6 +31,7 @@ function Sidebar({ currentPage, onNavigate }) {
                     <button
                         key={destination.id}
                         type="button"
+                        disabled={isImporting}
                         onClick={() => onNavigate(destination.id)}
                         aria-current={currentPage === destination.id ? 'page' : undefined}
                     >
@@ -40,7 +43,7 @@ function Sidebar({ currentPage, onNavigate }) {
     );
 }
 
-function PageContent({ currentPage, onNavigate, importedRuns, recentActivity, onImport, analysisSelection }) {
+function PageContent({ currentPage, onNavigate, importedRuns, recentActivity, onImport, analysisSelection, desktopImport, isImporting }) {
     if (currentPage === 'dashboard') {
         return (
             <Dashboard
@@ -56,9 +59,9 @@ function PageContent({ currentPage, onNavigate, importedRuns, recentActivity, on
     if (currentPage === 'variable-search') return <VariableSearch onNavigate={onNavigate} />;
     if (currentPage === 'anomaly-detection') return <AnomalyDetection analysisSelection={analysisSelection} onNavigate={onNavigate} />;
     if (currentPage === 'import-data') {
-        // SCRUM-124: names taken = the sample runs plus runs imported this session.
-        const existingRunNames = [...mockSimulationRuns, ...importedRuns].map(run => run.name);
-        return <ImportData onNavigate={onNavigate} onImport={onImport} existingRunNames={existingRunNames} />;
+        const existingRunNames = (desktopImport ? importedRuns : [...mockSimulationRuns, ...importedRuns])
+            .map(run => run.name);
+        return <ImportData onImport={onImport} existingRunNames={existingRunNames} desktopImport={desktopImport} isImporting={isImporting} />;
     }
 
     return null;
@@ -67,9 +70,9 @@ function PageContent({ currentPage, onNavigate, importedRuns, recentActivity, on
 function App({ importedRuns = [], recentActivity = [] }) {
     const [navigation, setNavigation] = useState({ page: 'dashboard', analysisSelection: null });
     const currentPage = navigation.page;
-    // Runs imported during this session, each with the File the user chose
-    // (SCRUM-163). Saving them between sessions belongs to SCRUM-125.
     const [runs, setRuns] = useState(importedRuns);
+    const [isImporting, setIsImporting] = useState(false);
+    const desktopImport = typeof window.calsim?.call === 'function' && typeof window.calsim?.pathForFile === 'function';
     // Keep the selection above the pages so navigation doesn't reset it.
     const [selectedRunId, setSelectedRunId] = useState('');
     const activeRunId = runs.some(run => run.id === selectedRunId)
@@ -91,10 +94,28 @@ function App({ importedRuns = [], recentActivity = [] }) {
         input.run.id === activeRunId && runs.includes(input.run)
     )) ? input : null;
 
-    // A newly imported run becomes the active run.
     function addRun(run) {
         setRuns(current => [...current, run]);
         setSelectedRunId(run.id);
+    }
+
+    async function importDesktopRun(run) {
+        setIsImporting(true);
+        try {
+            const path = window.calsim.pathForFile(run.file);
+            if (!path) throw new Error('Choose the DSS file again to import it from disk.');
+            const saved = await callDatabase('dss_import_run', { path, name: run.name, description: run.description });
+            addRun({ ...saved, file: run.file });
+            return saved;
+        } catch (error) {
+            if (error.code !== 'dss_library_unavailable') throw error;
+            const catalog = await readDssCatalog(run.file).catch(() => []);
+            if (!catalog.length) throw error;
+            addRun(run);
+            return null;
+        } finally {
+            setIsImporting(false);
+        }
     }
 
     // SCRUM-150: Re-import File swaps in a new file for the same run.
@@ -105,14 +126,16 @@ function App({ importedRuns = [], recentActivity = [] }) {
     return (
         <ActiveRunContext.Provider value={{ runs, activeRunId, onActiveRunChange: changeActiveRun, onRunFileChange: replaceRunFile }}>
             <div className={`app-layout app-layout--${currentPage}`}>
-                <Sidebar currentPage={currentPage} onNavigate={navigate} />
+                <Sidebar currentPage={currentPage} onNavigate={navigate} isImporting={isImporting} />
                 <PageContent
                     currentPage={currentPage}
                     onNavigate={navigate}
                     importedRuns={runs}
                     recentActivity={recentActivity}
-                    onImport={addRun}
+                    onImport={desktopImport ? importDesktopRun : addRun}
                     analysisSelection={analysisSelection}
+                    desktopImport={desktopImport}
+                    isImporting={isImporting}
                 />
             </div>
         </ActiveRunContext.Provider>

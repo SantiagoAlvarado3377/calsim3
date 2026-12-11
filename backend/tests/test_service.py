@@ -16,6 +16,7 @@ Two kinds of tests:
 
 import json
 import os
+import signal
 import shutil
 import sqlite3
 import subprocess
@@ -223,6 +224,23 @@ class TestRealProcess(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.data_dir.parent.parent, ignore_errors=True)
+
+    @unittest.skipUnless(sys.platform == "darwin", "Mac migration shutdown handling")
+    def test_termination_on_mac_unwinds_the_service(self):
+        with subprocess.Popen(
+            [sys.executable, str(BACKEND_DIR / "service.py"), "--data-dir", str(self.data_dir)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ) as process:
+            try:
+                process.stdin.write('{"command":"ping"}\n')
+                process.stdin.flush()
+                self.assertTrue(json.loads(process.stdout.readline())["ok"])
+                process.terminate()
+                self.assertEqual(process.wait(timeout=5), 128 + signal.SIGTERM)
+                self.assertIn("service stopped", process.stderr.read())
+            finally:
+                if process.poll() is None:
+                    process.kill()
 
     def test_round_trip_over_pipes_and_clean_exit(self):
         requests = [

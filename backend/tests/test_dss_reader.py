@@ -4,6 +4,7 @@ Most tests use a fake pydsstools handle so they run on every platform. The
 fixture test runs the real library against the DSS 7 fixture and its reference
 JSON, and is skipped where pydsstools has no wheel (macOS, Linux arm64).
 """
+import importlib.util
 import json
 import os
 import sys
@@ -19,6 +20,8 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 
 import dss_reader  # noqa: E402
+import database  # noqa: E402
+import service  # noqa: E402
 
 FIXTURES = BACKEND_DIR.parent / "frontend" / "src" / "features" / "variableSearch" / "dss" / "fixtures"
 
@@ -191,14 +194,22 @@ class OpenErrorTests(unittest.TestCase):
         path = write_dss(self.directory.name, b"8")
         self.assertEqual(self.error(dss_reader.read_catalog, path).code, "unsupported_version")
 
-    def test_dss6_off_windows_is_actionable_and_never_opens_the_library(self):
+    def test_dss6_on_linux_is_actionable_and_never_opens_the_library(self):
         path = write_dss(self.directory.name, b"6")
-        with mock.patch.object(dss_reader.sys, "platform", "darwin"), \
+        with mock.patch.object(dss_reader.sys, "platform", "linux"), \
                 mock.patch.object(dss_reader, "_open") as opener:
             error = self.error(dss_reader.read_catalog, path)
         self.assertEqual(error.code, "dss6_unsupported_platform")
         self.assertIn("Windows", error.message)
         opener.assert_not_called()
+
+    def test_dss6_on_mac_reports_the_macos_setup_when_the_migrator_is_missing(self):
+        path = write_dss(self.directory.name, b"6")
+        with mock.patch.object(dss_reader.sys, "platform", "darwin"), \
+                mock.patch.dict(os.environ, {"CALSIM_DSS_MIGRATOR_JAR": str(Path(self.directory.name) / "missing.jar")}):
+            error = self.error(dss_reader.read_catalog, path)
+        self.assertEqual(error.code, "dss_migration_unavailable")
+        self.assertIn("setup-macos-dss.sh", error.message)
 
     def test_dss6_on_windows_is_opened(self):
         path = write_dss(self.directory.name, b"6")
@@ -210,7 +221,7 @@ class OpenErrorTests(unittest.TestCase):
 
     def test_missing_library_names_the_install_step_on_windows_only(self):
         path = write_dss(self.directory.name, b"7")
-        with mock.patch.dict(sys.modules, {"pydsstools": None, "pydsstools.heclib": None,
+        with mock.patch.dict(sys.modules, {"pyheclib": None, "pydsstools": None, "pydsstools.heclib": None,
                                            "pydsstools.heclib.dss": None}):
             with mock.patch.object(dss_reader.sys, "platform", "win32"):
                 windows = self.error(dss_reader.read_catalog, path)
@@ -218,7 +229,7 @@ class OpenErrorTests(unittest.TestCase):
                 mac = self.error(dss_reader.read_catalog, path)
         self.assertEqual(windows.code, "dss_library_unavailable")
         self.assertIn("pip install pydsstools==3.1.0", windows.message)
-        self.assertIn("Windows", mac.message)
+        self.assertIn("setup-macos-dss.sh", mac.message)
 
 
 class ServiceCommandTests(ServiceTestCase):
@@ -248,6 +259,67 @@ class ServiceCommandTests(ServiceTestCase):
             self.assertEqual(self.call("dss_catalog", args)["error"]["code"], "invalid_args")
         reply = self.call("dss_read_series", {"path": self.path, "a": "A"})
         self.assertEqual(reply["error"]["code"], "invalid_args")
+
+    def test_import_saves_searchable_series_and_values_after_reopening(self):
+        fake = FakeDss(BLOCKS)
+        with mock.patch.object(dss_reader, "_open", return_value=fake):
+            reply = self.call("dss_import_run", {
+                "path": self.path, "name": "  Initial Conditions ", "description": "Notes",
+            })
+        self.assertTrue(reply["ok"], reply)
+        run = reply["result"]
+        self.assertEqual(run["name"], "Initial Conditions")
+        self.assertEqual(run["source"], "run.dss")
+        self.assertEqual(run["dssVersion"], 7)
+        self.assertEqual(run["catalogSummary"], {
+            "seriesCount": 2, "variableCount": 2,
+            "startDate": "1920-01-01", "endDate": "1930-02-28",
+        })
+        self.assertTrue(fake.closed)
+
+        reopened = database.connect(self.db_path)
+        self.addCleanup(reopened.close)
+        ctx = service.Context(reopened, self.db_path)
+        catalog = service.handle_request({"command": "list_variables"}, ctx)["result"]
+        self.assertEqual(catalog["runs"], [run])
+        variable = next(item for item in catalog["variables"] if item["identifier"] == "S_SHSTA")
+        self.assertEqual(variable["pathname"], "/CALSIM/S_SHSTA/STORAGE//1MON/L2020A/")
+        points = service.handle_request({"command": "read_variable_values", "args": {"variableId": variable["id"]}}, ctx)
+        self.assertEqual(points["result"]["points"], [
+            {"date": "1920-01-31", "value": 1.0},
+            {"date": "1920-02-29", "value": None},
+            {"date": "1920-03-31", "value": 3.0},
+            {"date": "1930-01-31", "value": 10.0},
+            {"date": "1930-02-28", "value": 20.0},
+        ])
+
+    def test_import_saves_readable_series_and_reports_unreadable_blocks(self):
+        fake = FakeDss({**BLOCKS, "/A/BAD/C/01JAN1920/1MON/F/": OSError("unreadable")})
+        with mock.patch.object(dss_reader, "_open", return_value=fake):
+            reply = self.call("dss_import_run", {"path": self.path, "name": "Partial run"})
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(reply["result"]["skippedBlocks"], 1)
+        self.assertEqual(reply["result"]["catalogSummary"]["seriesCount"], 2)
+        self.assertTrue(fake.closed)
+
+    def test_import_rolls_back_if_no_series_are_readable(self):
+        fake = FakeDss({"/A/BAD/C/01JAN1920/1MON/F/": OSError("unreadable")})
+        with mock.patch.object(dss_reader, "_open", return_value=fake):
+            reply = self.call("dss_import_run", {"path": self.path, "name": "Unreadable run"})
+        self.assertEqual(reply["error"]["code"], "corrupt")
+        self.assertEqual(self.call("list_runs")["result"], [])
+        self.assertEqual(self.connection.execute("SELECT COUNT(*) FROM series_values").fetchone()[0], 0)
+        self.assertTrue(fake.closed)
+
+    def test_import_rejects_duplicate_names_and_empty_files(self):
+        self.insert_run(name="Baseline")
+        self.connection.commit()
+        with mock.patch.object(dss_reader, "_open", return_value=FakeDss({})):
+            duplicate = self.call("dss_import_run", {"path": self.path, "name": " baseline "})
+            empty = self.call("dss_import_run", {"path": self.path, "name": "Empty"})
+        self.assertEqual(duplicate["error"]["code"], "duplicate_run_name")
+        self.assertEqual(empty["error"]["code"], "empty_dss_catalog")
+        self.assertEqual([run["name"] for run in self.call("list_runs")["result"]], ["Baseline"])
 
 
 def pydsstools_available():
@@ -289,6 +361,36 @@ class FixtureTests(unittest.TestCase):
             for got, want in zip(present, ref["points"]):
                 self.assertEqual(got["date"], want["date"])
                 self.assertAlmostEqual(got["value"], want["value"], places=3)
+
+
+@unittest.skipUnless(sys.platform == "darwin" and importlib.util.find_spec("pyheclib"), "Mac DSS reader is not installed")
+class MacFixtureTests(ServiceTestCase):
+    def test_import_preserves_the_source_and_saves_the_shasta_observations(self):
+        path = FIXTURES / "calsim_sample.dss"
+        original = path.read_bytes()
+        reference = json.loads((FIXTURES / "calsim_sample.json").read_text())["series"]
+        shasta = next(item for item in reference if item["b"] == "S_SHSTA" and item["c"] == "STORAGE")
+        reply = self.call("dss_import_run", {"path": str(path), "name": "Mac fixture"})
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(reply["result"]["dssVersion"], 7)
+        catalog = self.call("list_variables")["result"]["variables"]
+        saved = next(item for item in catalog if item["identifier"] == "S_SHSTA" and item["componentType"] == "STORAGE")
+        points = self.call("read_variable_values", {"variableId": saved["id"]})["result"]["points"]
+        present = [point for point in points if point["value"] is not None]
+        self.assertEqual([point["date"] for point in present], [point["date"] for point in shasta["points"]])
+        for got, expected in zip(present, shasta["points"]):
+            self.assertAlmostEqual(got["value"], expected["value"], places=3)
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_session_series_returns_each_month_once_even_across_dss_blocks(self):
+        path = str(FIXTURES / "calsim_sample.dss")
+        result = self.call("dss_read_series", {
+            "path": path, "a": "CALSIM", "b": "S_SHSTA", "c": "STORAGE", "e": "1Month", "f": "L2020A",
+        })
+        self.assertTrue(result["ok"], result)
+        dates = [point["date"] for point in result["result"]["points"]]
+        self.assertEqual(len(dates), 360)
+        self.assertEqual(dates, sorted(set(dates)))
 
 
 if __name__ == "__main__":
