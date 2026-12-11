@@ -233,6 +233,17 @@ Sprint dates come from our Jira board. Each sprint's stories come from our backl
 | Sprint 9 | Mar 22 – Apr 4, 2027 | Anomaly detection engine | SCRUM-113 Machine-learning-assisted anomaly detection | TBD |
 | | **May 14, 2027** | **Main features complete** (last day of instruction) | | |
 
+#### Variable and Location Search (Skyler Kendrick)
+
+| Sprint | Milestone | Jira story | Estimated points |
+|---|---|---|---:|
+| Sprint 5 | Find and chart variables immediately after a saved HEC-DSS import. | [SCRUM-348](https://teamnullcsus.atlassian.net/browse/SCRUM-348) | 3 |
+| Sprint 6 | Inspect a selected month range in a saved variable's chart. | [SCRUM-349](https://teamnullcsus.atlassian.net/browse/SCRUM-349) | 2 |
+| Sprint 7 | Open Compare Runs or Anomaly Detection with the exact saved run and series selected in search. | [SCRUM-350](https://teamnullcsus.atlassian.net/browse/SCRUM-350) | 3 |
+| Sprint 8 | Keep search results and selections consistent when saved runs are renamed or deleted. | [SCRUM-351](https://teamnullcsus.atlassian.net/browse/SCRUM-351) | 3 |
+| Sprint 9 | Verify search, charting, and analysis handoff with representative CalSim runs on the portable Windows app. | [SCRUM-352](https://teamnullcsus.atlassian.net/browse/SCRUM-352) | 3 |
+| Sprint 9 (stretch) | Preview the WRESL source for one variable mapping agreed with the product owner. | [SCRUM-353](https://teamnullcsus.atlassian.net/browse/SCRUM-353) | 3 |
+
 ## Team
 
 | Name | Main areas |
