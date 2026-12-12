@@ -222,16 +222,111 @@ We work in two-week Scrum sprints tracked in Jira (project `SCRUM`).
 
 ### CSC 191 (Spring 2027): planned
 
-Sprint dates come from our Jira board. Each sprint's stories come from our backlog. Story points are set at sprint planning.
+Sprint dates, stories, owners, and story points come from our Jira board. Open a sprint below to see its stories.
 
-| Sprint | Dates | Milestone | Backlog stories | Points |
-|---|---|---|---|---|
-| Sprint 5 | Jan 25 – Feb 7, 2027 | Time-series chart and import feedback | SCRUM-19 View time-series chart · SCRUM-34 View loading message · SCRUM-35 View loading progress · SCRUM-38 View no-data message · SCRUM-39 View no-data guidance · SCRUM-128 Show import progress · SCRUM-133 Show import result | TBD |
-| Sprint 6 | Feb 7 – Feb 20, 2027 | Chart tools | SCRUM-20 Inspect chart data point · SCRUM-21 Zoom in · SCRUM-22 Zoom out · SCRUM-23 Reset chart view · SCRUM-36 View retrieval details · SCRUM-37 Cancel data loading | TBD |
-| Sprint 7 | Feb 21 – Mar 6, 2027 | Time-series details | SCRUM-26 View metadata · SCRUM-27 Identifier · SCRUM-28 Location · SCRUM-29 Category · SCRUM-30 Units · SCRUM-31 Interval · SCRUM-32 Source simulation run · SCRUM-33 Source HEC-DSS file | TBD |
-| Sprint 8 | Mar 7 – Mar 21, 2027 | Moving between pages | SCRUM-24 Open run comparison · SCRUM-25 Open anomaly detection · SCRUM-40 Change unavailable date range · SCRUM-41 Choose another variable · SCRUM-42 Return to variable search · SCRUM-54 Save comparison | TBD |
-| Sprint 9 | Mar 22 – Apr 4, 2027 | Anomaly detection engine | SCRUM-113 Machine-learning-assisted anomaly detection | TBD |
-| | **May 14, 2027** | **Main features complete** (last day of instruction) | | |
+| Sprint | Dates | Milestones | Points |
+|---|---|---|---|
+| Sprint 5 | Jan 25 – Feb 7, 2027 | Imported runs saved to the database · Data Explorer time-series chart · Dashboard, Simulation Runs, and Variable Search refresh after imports · Anomaly analysis set up from an imported file | 19 |
+| Sprint 6 | Feb 7 – Feb 20, 2027 | Chart tools (inspect, zoom, reset) · Import results and failure details · Dashboard restores the saved workspace · Variable Search month-range filter | 14 (+1 story not pointed yet) |
+| Sprint 7 | Feb 21 – Mar 6, 2027 | Time-series details panel · Anomaly detection engine in the Python service · Edit saved run details · Import progress | 16 (+1 story not pointed yet) |
+| Sprint 8 | Mar 7 – Mar 21, 2027 | Loading progress and cancel · Delete a saved run · Saved anomaly results and review decisions · Python backend packaged with the app | 16 (+1 story not pointed yet) |
+| Sprint 9 | Mar 22 – Apr 4, 2027 | Testing with real CalSim files · Explain and filter anomaly findings · WRESL source preview · No-data help in Data Explorer | 18 (+1 story not pointed yet) |
+| | **May 14, 2027** | **Main features complete** (last day of instruction) | |
+
+<details>
+<summary><b>Sprint 5</b> (Jan 25 – Feb 7, 2027) · 9 stories · 19 points</summary>
+
+| Story | Owner | Points |
+|---|---|---|
+| SCRUM-19 Data Explorer - View time-series chart | Ezequiel Magallanes | 2 |
+| SCRUM-34 Data Explorer - View loading message | Ezequiel Magallanes | 1 |
+| SCRUM-38 Data Explorer - View no-data message | Ezequiel Magallanes | 1 |
+| SCRUM-260 Dashboard — Reflect runs imported during the current session | Wenhui Huang | 1.25 |
+| SCRUM-264 Anomaly Detection — Configure an analysis using an imported DSS file | Wenhui Huang | 1.5 |
+| SCRUM-268 Dashboard and Anomaly Detection — Carry the active run into analysis setup | Wenhui Huang | 1.25 |
+| SCRUM-319 Import - Save imported runs to database | Austin Carrizosa | 4 |
+| SCRUM-333 Simulation Runs: Refresh Saved Runs | Pradyun Viswanathan | 4 |
+| SCRUM-348 Variable Search - Refresh after a saved DSS import | Skyler Kendrick | 3 |
+
+</details>
+
+<details>
+<summary><b>Sprint 6</b> (Feb 7 – Feb 20, 2027) · 10 stories · 14 points (+1 story not pointed yet)</summary>
+
+| Story | Owner | Points |
+|---|---|---|
+| SCRUM-20 Data Explorer - Inspect chart data point | Ezequiel Magallanes | 1 |
+| SCRUM-21 Data Explorer - Zoom in on chart | Ezequiel Magallanes | 1 |
+| SCRUM-22 Data Explorer - Zoom out on chart | Ezequiel Magallanes | 1 |
+| SCRUM-23 Data Explorer - Reset chart view | Ezequiel Magallanes | 1 |
+| SCRUM-133 Import - Show import result (success or failure) | Austin Carrizosa | — |
+| SCRUM-272 Dashboard — Restore the saved workspace on startup | Wenhui Huang | 1.25 |
+| SCRUM-276 Anomaly Detection — Configure an analysis from saved runs | Wenhui Huang | 1 |
+| SCRUM-280 Anomaly Detection — Prepare saved observations for the detector | Wenhui Huang | 1.75 |
+| SCRUM-336 Simulation Runs: Display Import Status and Failure Details | Pradyun Viswanathan | 4 |
+| SCRUM-349 Variable Search - Filter the chart by month range | Skyler Kendrick | 2 |
+
+</details>
+
+<details>
+<summary><b>Sprint 7</b> (Feb 21 – Mar 6, 2027) · 14 stories · 16 points (+1 story not pointed yet)</summary>
+
+| Story | Owner | Points |
+|---|---|---|
+| SCRUM-26 Data Explorer - View time-series metadata | Ezequiel Magallanes | 0.5 |
+| SCRUM-27 Data Explorer - View time-series identifier | Ezequiel Magallanes | 0.5 |
+| SCRUM-28 Data Explorer - View time-series location | Ezequiel Magallanes | 0.5 |
+| SCRUM-29 Data Explorer - View time-series category | Ezequiel Magallanes | 0.5 |
+| SCRUM-30 Data Explorer - View metadata units | Ezequiel Magallanes | 0.5 |
+| SCRUM-31 Data Explorer - View time-series interval | Ezequiel Magallanes | 0.5 |
+| SCRUM-32 Data Explorer - View source simulation run | Ezequiel Magallanes | 0.5 |
+| SCRUM-33 Data Explorer - View source HEC-DSS file | Ezequiel Magallanes | 0.5 |
+| SCRUM-113 Anomaly Detection — Calculate findings in the Python service | Wenhui Huang | 2 |
+| SCRUM-128 Import - Show Import Progress | Austin Carrizosa | — |
+| SCRUM-284 Anomaly Detection — Connect Analyze and Cancel to the running job | Wenhui Huang | 1.25 |
+| SCRUM-291 Dashboard — Show recent analysis activity | Wenhui Huang | 0.75 |
+| SCRUM-339 Simulation Runs: Edit Saved Run Metadata | Pradyun Viswanathan | 5 |
+| SCRUM-350 Variable Search - Carry the exact saved series into analysis | Skyler Kendrick | 3 |
+
+</details>
+
+<details>
+<summary><b>Sprint 8</b> (Mar 7 – Mar 21, 2027) · 9 stories · 16 points (+1 story not pointed yet)</summary>
+
+| Story | Owner | Points |
+|---|---|---|
+| SCRUM-35 Data Explorer - View loading progress | Ezequiel Magallanes | 2 |
+| SCRUM-36 Data Explorer - View retrieval details | Ezequiel Magallanes | 1 |
+| SCRUM-37 Data Explorer - Cancel data loading | Ezequiel Magallanes | 1 |
+| SCRUM-295 Anomaly Detection — Save and reopen completed results | Wenhui Huang | 1.75 |
+| SCRUM-299 Anomaly Detection — Persist individual and bulk review decisions | Wenhui Huang | 1.25 |
+| SCRUM-303 Dashboard — Resume reviews from recent activity | Wenhui Huang | 1 |
+| SCRUM-324 Import – Package the Python backend with the desktop app | Austin Carrizosa | — |
+| SCRUM-342 Simulation Runs: Delete a Saved Run | Pradyun Viswanathan | 5 |
+| SCRUM-351 Variable Search - Reconcile search state after a saved run changes | Skyler Kendrick | 3 |
+
+</details>
+
+<details>
+<summary><b>Sprint 9</b> (Mar 22 – Apr 4, 2027) · 13 stories · 18 points (+1 story not pointed yet)</summary>
+
+| Story | Owner | Points |
+|---|---|---|
+| SCRUM-24 Data Explorer - Open run comparison | Ezequiel Magallanes | 0.5 |
+| SCRUM-25 Data Explorer - Open anomaly detection | Ezequiel Magallanes | 0.5 |
+| SCRUM-39 Data Explorer - View no-data guidance | Ezequiel Magallanes | 1 |
+| SCRUM-40 Data Explorer - Change unavailable date range | Ezequiel Magallanes | 1 |
+| SCRUM-41 Data Explorer - Choose another variable | Ezequiel Magallanes | 0.5 |
+| SCRUM-42 Data Explorer - Return to variable search | Ezequiel Magallanes | 0.5 |
+| SCRUM-307 Anomaly Detection — Explain a finding using its recorded evidence | Wenhui Huang | 1.25 |
+| SCRUM-311 Anomaly Detection — Filter findings by review status | Wenhui Huang | 1.25 |
+| SCRUM-315 Dashboard — Find previous analyses by run | Wenhui Huang | 1.5 |
+| SCRUM-328 Import – Hardening with real CalSim files | Austin Carrizosa | — |
+| SCRUM-345 Simulation Runs: Verify the Saved-Run Workflow | Pradyun Viswanathan | 4 |
+| SCRUM-352 Variable Search - Verify the workflow with representative CalSim runs | Skyler Kendrick | 3 |
+| SCRUM-353 Variable Search - Preview WRESL source for a matched variable | Skyler Kendrick | 3 |
+
+</details>
 
 #### Variable and Location Search (Skyler Kendrick)
 
